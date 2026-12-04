@@ -1,0 +1,903 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/router/session_notifier.dart';
+import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
+import '../../../core/services/launcher_service.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../shared/widgets/mc_widgets.dart';
+import '../../auth/providers/auth_providers.dart';
+import '../../customers/data/models/customer_models.dart';
+import '../../customers/providers/customer_providers.dart';
+import '../../products/data/models/product_models.dart';
+import '../../products/providers/product_providers.dart';
+import '../data/models/order_models.dart';
+import '../providers/order_providers.dart';
+
+/// Upcoming & Past Orders screen replacing `myorders.html` & `past_order.html`.
+class OrdersScreen extends ConsumerStatefulWidget {
+  const OrdersScreen({super.key, this.initialMode = 'upcoming'});
+
+  final String initialMode; // 'upcoming' | 'past' | 'all'
+
+  @override
+  ConsumerState<OrdersScreen> createState() => _OrdersScreenState();
+}
+
+class _OrdersScreenState extends ConsumerState<OrdersScreen> {
+  final _searchController = TextEditingController();
+  late int _modeIndex;
+  String? _statusFilter;
+
+  @override
+  void initState() {
+    super.initState();
+    _modeIndex = switch (widget.initialMode) {
+      'past' => 1,
+      'all' => 2,
+      _ => 0,
+    };
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  String get _modeParam => switch (_modeIndex) {
+        1 => 'past',
+        2 => 'all',
+        _ => 'upcoming',
+      };
+
+  Future<void> _openOrderForm({OrderItem? existing}) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _OrderFormSheet(existing: existing),
+    );
+  }
+
+  Future<void> _postponeOrder(OrderItem item) async {
+    DateTime picked = DateTime.tryParse(item.date) ??
+        DateTime.now().add(const Duration(days: 1));
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Postpone Order'),
+          content: McDateField(
+            label: 'New Delivery Date',
+            selectedDate: picked,
+            onDateSelected: (d) => setDialogState(() => picked = d),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Postpone'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final updated = await ref
+        .read(orderControllerProvider.notifier)
+        .updateOrder(
+          item.id,
+          action: 'postpone',
+          date: Formatters.isoDate(picked),
+        );
+    if (!mounted) return;
+    if (updated != null) {
+      McToast.showSuccess(context, 'Order postponed');
+    } else {
+      McToast.showError(
+        context,
+        extractErrorMessage(
+          ref.read(orderControllerProvider).error ?? 'Order action failed',
+        ),
+      );
+    }
+  }
+
+  Future<void> _completeOrder(OrderItem item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Complete Order'),
+        content: Text(
+          'Mark order #${item.id} (${item.qty.toInt()} × ${item.productName}) as completed?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('No'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.activeGreen,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Complete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final updated =
+        await ref.read(orderControllerProvider.notifier).completeOrder(item.id);
+    if (!mounted) return;
+    if (updated != null) {
+      McToast.showSuccess(context, 'Order completed');
+    } else {
+      McToast.showError(
+        context,
+        extractErrorMessage(
+          ref.read(orderControllerProvider).error ?? 'Order action failed',
+        ),
+      );
+    }
+  }
+
+  Future<void> _remindOrder(OrderItem item) async {
+    final updated =
+        await ref.read(orderControllerProvider.notifier).remindOrder(item.id);
+    if (!mounted) return;
+    if (updated != null) {
+      McToast.showSuccess(context, 'Reminder sent to vendor');
+    } else {
+      McToast.showError(
+        context,
+        extractErrorMessage(
+          ref.read(orderControllerProvider).error ?? 'Order action failed',
+        ),
+      );
+    }
+  }
+
+  Future<void> _cancelOrder(OrderItem item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel Order'),
+        content: Text('Do you want to cancel order #${item.id}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('No'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancel Order'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final ok = await ref
+        .read(orderControllerProvider.notifier)
+        .cancelOrDeleteOrder(item.id);
+    if (!mounted) return;
+    if (ok) {
+      McToast.showSuccess(context, 'Order cancelled');
+    } else {
+      McToast.showError(
+        context,
+        extractErrorMessage(
+          ref.read(orderControllerProvider).error ?? 'Order action failed',
+        ),
+      );
+    }
+  }
+
+  void _showOrderDetail(OrderItem item) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Order #${item.id}',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  _OrderStatusBadge(status: item.status),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _DetailLine(
+                label: 'Added By',
+                value: item.placedByName.isNotEmpty
+                    ? '${item.placedByName} (${item.placedBy})'
+                    : item.placedBy,
+              ),
+              _DetailLine(label: 'Product', value: item.productName),
+              if (item.customerName.isNotEmpty)
+                _DetailLine(label: 'Customer', value: item.customerName),
+              if (item.customerContact.isNotEmpty)
+                InkWell(
+                  onTap: () => ref
+                      .read(launcherServiceProvider)
+                      .callPhone(item.customerContact),
+                  child: _DetailLine(
+                    label: 'Contact',
+                    value: '${Formatters.indianPhone(item.customerContact)} (Tap to Call)',
+                    valueColor: AppColors.primaryBlue,
+                  ),
+                ),
+              _DetailLine(label: 'Date', value: item.date),
+              if (item.deliveryTime.isNotEmpty)
+                _DetailLine(label: 'Delivery Time', value: item.deliveryTime),
+              if (item.orderType.isNotEmpty)
+                _DetailLine(label: 'Order Type', value: item.orderType),
+              _DetailLine(label: 'Jar Qty', value: '${item.qty.toInt()}'),
+              if (item.address.isNotEmpty)
+                _DetailLine(label: 'Address', value: item.address),
+              const SizedBox(height: AppSpacing.lg),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  if (item.permissions.canComplete)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.activeGreen,
+                      ),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _completeOrder(item);
+                      },
+                      icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                      label: const Text('Complete'),
+                    ),
+                  if (item.permissions.canPostpone)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _postponeOrder(item);
+                      },
+                      icon: const Icon(Icons.schedule_rounded, size: 18),
+                      label: const Text('Postpone'),
+                    ),
+                  if (item.permissions.canEdit)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _openOrderForm(existing: item);
+                      },
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Edit'),
+                    ),
+                  if (item.permissions.canRemind)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _remindOrder(item);
+                      },
+                      icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                      label: const Text('Remind'),
+                    ),
+                  if (item.permissions.canCancel)
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.danger,
+                      ),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _cancelOrder(item);
+                      },
+                      icon: const Icon(Icons.cancel_outlined, size: 18),
+                      label: const Text('Cancel Order'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ordersAsync = ref.watch(
+      ordersListProvider(
+        OrderFilter(mode: _modeParam, status: _statusFilter),
+      ),
+    );
+
+    final query = _searchController.text.trim().toLowerCase();
+
+    return McScaffold(
+      title: 'Orders',
+      enableDrawer: true,
+      actions: [
+        IconButton(
+          tooltip: 'Add Order',
+          icon: const Icon(Icons.add_circle_outline_rounded, color: AppColors.surface),
+          onPressed: () => _openOrderForm(),
+        ),
+      ],
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
+            child: Column(
+              children: [
+                McSegmentedTabs(
+                  tabs: const ['Upcoming', 'Past', 'All'],
+                  selectedIndex: _modeIndex,
+                  onChanged: (idx) => setState(() => _modeIndex = idx),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _FilterChip(
+                        label: 'All Status',
+                        selected: _statusFilter == null,
+                        onTap: () => setState(() => _statusFilter = null),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      _FilterChip(
+                        label: 'Pending',
+                        selected: _statusFilter == 'pending',
+                        onTap: () => setState(() => _statusFilter = 'pending'),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      _FilterChip(
+                        label: 'Completed',
+                        selected: _statusFilter == 'completed',
+                        onTap: () => setState(() => _statusFilter = 'completed'),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      _FilterChip(
+                        label: 'Cancelled',
+                        selected: _statusFilter == 'delete',
+                        onTap: () => setState(() => _statusFilter = 'delete'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                McTextField(
+                  hintText: 'Search by date, customer or product...',
+                  prefixIcon: Icons.search_rounded,
+                  controller: _searchController,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () async => ref.invalidate(ordersListProvider),
+              child: ordersAsync.when(
+                loading: () =>
+                    const McLoadingShimmer(itemCount: 4, itemHeight: 112),
+                error: (err, _) => McErrorView(
+                  message: extractErrorMessage(err),
+                  onRetry: () => ref.invalidate(ordersListProvider),
+                ),
+                data: (res) {
+                  final items = res.items.where((o) {
+                    if (query.isEmpty) return true;
+                    return o.customerName.toLowerCase().contains(query) ||
+                        o.productName.toLowerCase().contains(query) ||
+                        o.date.toLowerCase().contains(query) ||
+                        o.address.toLowerCase().contains(query);
+                  }).toList();
+
+                  if (items.isEmpty) {
+                    return McEmptyState(
+                      title: 'No orders found',
+                      subtitle: 'Tap + in the top bar to place a new jar order.',
+                      icon: Icons.receipt_long_outlined,
+                      actionLabel: 'Add Order',
+                      onAction: () => _openOrderForm(),
+                    );
+                  }
+
+                  return ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.xs,
+                      AppSpacing.lg,
+                      AppSpacing.xxl,
+                    ),
+                    itemCount: items.length,
+                    itemBuilder: (context, idx) {
+                      final item = items[idx];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                        child: InkWell(
+                          onTap: () => _showOrderDetail(item),
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusLg),
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.md),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        item.customerName.isNotEmpty
+                                            ? item.customerName
+                                            : item.productName,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.controlNavy,
+                                        ),
+                                      ),
+                                    ),
+                                    _OrderStatusBadge(status: item.status),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '${item.productName} • Qty: ${item.qty.toInt()} • ${item.date}'
+                                  '${item.deliveryTime.isNotEmpty ? ' (${item.deliveryTime})' : ''}',
+                                  style: const TextStyle(
+                                    color: AppColors.slate,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                if (item.placedByName.isNotEmpty ||
+                                    item.orderType.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Added by: ${item.placedByName.isNotEmpty ? item.placedByName : item.placedBy}'
+                                    '${item.orderType.isNotEmpty ? ' • ${item.orderType}' : ''}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.mutedText,
+                                    ),
+                                  ),
+                                ],
+                                if (item.permissions.canComplete ||
+                                    item.permissions.canPostpone ||
+                                    item.permissions.canRemind ||
+                                    item.permissions.canCancel) ...[
+                                  const SizedBox(height: AppSpacing.sm),
+                                  Wrap(
+                                    spacing: AppSpacing.xs,
+                                    children: [
+                                      if (item.permissions.canComplete)
+                                        ActionChip(
+                                          avatar: const Icon(
+                                            Icons.check_rounded,
+                                            size: 16,
+                                            color: AppColors.activeGreen,
+                                          ),
+                                          label: const Text('Complete'),
+                                          onPressed: () => _completeOrder(item),
+                                        ),
+                                      if (item.permissions.canPostpone)
+                                        ActionChip(
+                                          avatar: const Icon(
+                                            Icons.schedule_rounded,
+                                            size: 16,
+                                            color: AppColors.primaryBlue,
+                                          ),
+                                          label: const Text('Postpone'),
+                                          onPressed: () => _postponeOrder(item),
+                                        ),
+                                      if (item.permissions.canRemind)
+                                        ActionChip(
+                                          avatar: const Icon(
+                                            Icons.notifications_active_outlined,
+                                            size: 16,
+                                            color: AppColors.warning,
+                                          ),
+                                          label: const Text('Remind'),
+                                          onPressed: () => _remindOrder(item),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OrderFormSheet extends ConsumerStatefulWidget {
+  const _OrderFormSheet({this.existing});
+
+  final OrderItem? existing;
+
+  @override
+  ConsumerState<_OrderFormSheet> createState() => _OrderFormSheetState();
+}
+
+class _OrderFormSheetState extends ConsumerState<_OrderFormSheet> {
+  final _qtyController = TextEditingController(text: '1');
+  final _addressController = TextEditingController();
+  final _deliveryTimeController = TextEditingController();
+
+  CustomerItem? _selectedCustomer;
+  int? _selectedProductId;
+  DateTime _selectedDate = DateTime.now();
+  String _orderType = 'Regular';
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    if (e != null) {
+      _qtyController.text = '${e.qty.toInt()}';
+      _addressController.text = e.address;
+      _deliveryTimeController.text = e.deliveryTime;
+      _selectedProductId = e.productId;
+      _selectedDate = DateTime.tryParse(e.date) ?? DateTime.now();
+      if (e.orderType.isNotEmpty) {
+        _orderType = e.orderType;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _qtyController.dispose();
+    _addressController.dispose();
+    _deliveryTimeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final role = ref.read(sessionProvider).role;
+    final needsCustomer = role != AppUserRole.customer && widget.existing == null;
+    if (needsCustomer && _selectedCustomer == null) {
+      McToast.showError(context, 'Please select a customer');
+      return;
+    }
+    if (_selectedProductId == null) {
+      McToast.showError(context, 'Please select a product');
+      return;
+    }
+    final qty = num.tryParse(_qtyController.text.trim()) ?? 0;
+    if (qty <= 0) {
+      McToast.showError(context, 'Enter valid jar quantity');
+      return;
+    }
+
+    final controller = ref.read(orderControllerProvider.notifier);
+    OrderItem? result;
+    if (widget.existing != null) {
+      result = await controller.updateOrder(
+        widget.existing!.id,
+        action: 'edit',
+        productId: _selectedProductId,
+        date: Formatters.isoDate(_selectedDate),
+        qty: qty,
+        address: _addressController.text.trim(),
+        deliveryTime: _deliveryTimeController.text.trim(),
+        orderType: _orderType,
+      );
+    } else {
+      result = await controller.createOrder(
+        customerId: _selectedCustomer?.customerId,
+        productId: _selectedProductId!,
+        date: Formatters.isoDate(_selectedDate),
+        qty: qty,
+        address: _addressController.text.trim(),
+        deliveryTime: _deliveryTimeController.text.trim(),
+        orderType: _orderType,
+      );
+    }
+
+    if (!mounted) return;
+    if (result != null) {
+      McToast.showSuccess(
+        context,
+        widget.existing != null ? 'Order updated' : 'Order placed',
+      );
+      Navigator.pop(context);
+    } else {
+      McToast.showError(
+        context,
+        extractErrorMessage(
+          ref.read(orderControllerProvider).error ?? 'Order action failed',
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final role = ref.watch(sessionProvider).role;
+    final customers =
+        ref.watch(allActiveCustomersProvider).value ?? const <CustomerItem>[];
+    final products = role == AppUserRole.customer
+        ? const <VendorProduct>[]
+        : (ref.watch(productsListProvider).value?.active ??
+            const <VendorProduct>[]);
+
+    final custIdForProducts = role == AppUserRole.customer
+        ? (ref.watch(sessionProvider).user?.customerId ??
+            int.tryParse(ref.watch(sessionProvider).user?.id ?? '') ??
+            0)
+        : 0;
+    final custProducts = custIdForProducts > 0
+        ? (ref.watch(customerProductsProvider(custIdForProducts)).value ??
+            const <CustomerProductAssignment>[])
+        : const <CustomerProductAssignment>[];
+
+    final isSaving = ref.watch(orderControllerProvider).isLoading;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.xl,
+        AppSpacing.xl,
+        MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.existing != null ? 'Edit Order' : 'Add New Order',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            if (role != AppUserRole.customer && widget.existing == null) ...[
+              McDropdownField<CustomerItem>(
+                hintText: 'Select Customer',
+                prefixIcon: Icons.person_outline_rounded,
+                value: _selectedCustomer,
+                items: customers
+                    .map(
+                      (c) => DropdownMenuItem(
+                        value: c,
+                        child: Text(c.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (c) {
+                  setState(() {
+                    _selectedCustomer = c;
+                    if (c != null && _addressController.text.isEmpty) {
+                      _addressController.text = c.address;
+                    }
+                  });
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
+            if (role == AppUserRole.customer)
+              McDropdownField<int>(
+                hintText: 'Select Product',
+                prefixIcon: Icons.inventory_2_outlined,
+                value: _selectedProductId,
+                items: custProducts
+                    .map(
+                      (p) => DropdownMenuItem<int>(
+                        value: p.productId,
+                        child: Text(p.productName),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (id) => setState(() => _selectedProductId = id),
+              )
+            else
+              McDropdownField<int>(
+                hintText: 'Select Product',
+                prefixIcon: Icons.inventory_2_outlined,
+                value: _selectedProductId,
+                items: products
+                    .map(
+                      (p) => DropdownMenuItem<int>(
+                        value: p.id,
+                        child: Text(p.name),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (id) => setState(() => _selectedProductId = id),
+              ),
+            const SizedBox(height: AppSpacing.md),
+            McDateField(
+              label: 'Order Date',
+              selectedDate: _selectedDate,
+              onDateSelected: (d) => setState(() => _selectedDate = d),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                Expanded(
+                  child: McTextField(
+                    labelText: 'Jar Qty',
+                    hintText: 'Qty',
+                    prefixIcon: Icons.local_drink_outlined,
+                    controller: _qtyController,
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: McDropdownField<String>(
+                    hintText: 'Order Type',
+                    prefixIcon: Icons.category_outlined,
+                    value: _orderType,
+                    items: const [
+                      DropdownMenuItem(value: 'Regular', child: Text('Regular')),
+                      DropdownMenuItem(value: 'Event', child: Text('Event')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _orderType = v);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            McTextField(
+              labelText: 'Delivery Time (optional)',
+              hintText: 'e.g., Morning 8-10 AM',
+              prefixIcon: Icons.access_time_rounded,
+              controller: _deliveryTimeController,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            McTextField(
+              labelText: 'Delivery Address',
+              hintText: 'Enter delivery address',
+              prefixIcon: Icons.location_on_outlined,
+              controller: _addressController,
+              maxLines: 2,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            McPrimaryButton(
+              label: widget.existing != null ? 'Update Order' : 'Place Order',
+              isLoading: isSaving,
+              onPressed: _submit,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OrderStatusBadge extends StatelessWidget {
+  const _OrderStatusBadge({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color, bg) = switch (status) {
+      'completed' => ('Completed', AppColors.activeGreen, AppColors.activeGreenBg),
+      'delete' => ('Cancelled', AppColors.danger, AppColors.dangerBg),
+      _ => ('Pending', AppColors.warning, AppColors.warningBg),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm + 2,
+        vertical: 4,
+      ),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onTap(),
+    );
+  }
+}
+
+class _DetailLine extends StatelessWidget {
+  const _DetailLine({
+    required this.label,
+    required this.value,
+    this.valueColor = AppColors.controlNavy,
+  });
+
+  final String label;
+  final String value;
+  final Color valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: const TextStyle(
+                color: AppColors.slate,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                color: valueColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

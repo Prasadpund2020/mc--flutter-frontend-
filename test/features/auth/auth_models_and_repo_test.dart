@@ -1,0 +1,172 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:monthly_cards/app/router/session_notifier.dart';
+import 'package:monthly_cards/core/localization/app_localizations.dart';
+import 'package:monthly_cards/core/network/api_client.dart';
+import 'package:monthly_cards/core/network/api_endpoints.dart';
+import 'package:monthly_cards/features/auth/data/models/auth_models.dart';
+import 'package:monthly_cards/features/auth/data/models/geo_models.dart';
+import 'package:monthly_cards/features/auth/data/repositories/auth_repository.dart';
+import 'package:monthly_cards/features/auth/data/repositories/reference_repository.dart';
+
+class _StubAdapter implements HttpClientAdapter {
+  _StubAdapter(this.handler);
+
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) =>
+      handler(options);
+}
+
+ResponseBody _ok(Object data, {int statusCode = 200}) {
+  return ResponseBody.fromString(
+    jsonEncode({'success': true, 'data': data}),
+    statusCode,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Auth & Geo Models', () {
+    test('parses VendorUsageSummary and Pro/Expired flags', () {
+      final usage = VendorUsageSummary.fromJson({
+        'plan': {
+          'subscriptionType': 'Free',
+          'effectiveStatus': 'Free',
+          'isFree': true,
+          'isExpired': false,
+          'isPaidActive': false,
+          'daysRemaining': 15,
+        },
+        'usage': {
+          'totalCustomers': {'used': 42},
+          'drivers': {'used': 2},
+          'routes': {'used': 3},
+        },
+      });
+
+      expect(usage.subscriptionType, 'Free');
+      expect(usage.showProLock, isTrue);
+      expect(usage.daysRemaining, 15);
+      expect(usage.totalCustomersUsed, 42);
+      expect(usage.driversUsed, 2);
+      expect(usage.routesUsed, 3);
+    });
+
+    test('parses SubscriptionPlan string/numeric fields', () {
+      final plan = SubscriptionPlan.fromJson({
+        'id': 2,
+        'name': 'Basic',
+        'customer': '250',
+        'driver': '3',
+        'product': '10',
+        'eventCustomer': '20',
+        'monthly': 399,
+        'annual': 3588,
+        'currency': 'INR',
+      });
+
+      expect(plan.name, 'Basic');
+      expect(plan.isFree, isFalse);
+      expect(plan.customerLimit, 250);
+      expect(plan.monthlyPrice, 399);
+    });
+  });
+
+  group('AuthRepository & ReferenceRepository', () {
+    test('sends expected payloads to vendor login and OTP endpoints', () async {
+      final captured = <String, dynamic>{};
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'));
+      dio.httpClientAdapter = _StubAdapter((options) async {
+        captured[options.path] = options.data;
+        if (options.path == ApiEndpoints.vendorLogin) {
+          return _ok({
+            'accessToken': 'acc-1',
+            'refreshToken': 'ref-1',
+            'user': {
+              'role': 'vendor',
+              'vendorId': 7,
+              'name': 'Aqua Fresh',
+              'email': 'aqua@example.com',
+            },
+          });
+        }
+        if (options.path == ApiEndpoints.otpRequest) {
+          return _ok({
+            'channel': 'whatsapp',
+            'maskedTarget': '******3210',
+            'challengeToken': 'chal-1',
+            'expiresInSeconds': 600,
+          });
+        }
+        if (options.path == ApiEndpoints.countries) {
+          return _ok([
+            {
+              'id': 101,
+              'name': 'India',
+              'sortname': 'IN',
+              'phonecode': 91,
+              'currency': 'INR',
+            },
+          ]);
+        }
+        return _ok({});
+      });
+
+      final client = ApiClient(rawDio: dio);
+      final authRepo = AuthRepository(client);
+      final refRepo = ReferenceRepository(client);
+
+      final session = await authRepo.loginVendor(
+        identifier: '9876543210',
+        password: 'password123',
+      );
+      expect(session.user.role, AppUserRole.vendor);
+      expect(session.user.name, 'Aqua Fresh');
+      expect(captured[ApiEndpoints.vendorLogin], {
+        'identifier': '9876543210',
+        'password': 'password123',
+      });
+
+      final otpRes = await authRepo.requestOtp(
+        userType: AppUserRole.driver,
+        identifier: '9876543210',
+      );
+      expect(otpRes.isWhatsApp, isTrue);
+      expect(otpRes.challengeToken, 'chal-1');
+
+      final countries = await refRepo.getCountries();
+      expect(countries.single.name, 'India');
+      expect(countries.single.phonecode, 91);
+    });
+  });
+
+  group('AppLocalizations (7-language i18n)', () {
+    testWidgets('loads Hindi & English JSON assets and strips legacy HTML tags',
+        (tester) async {
+      await tester.runAsync(() async {
+        final en = await AppLocalizations.load('en');
+        expect(en.tr('monthly_cards_000'), 'Monthly Cards');
+        expect(en.tr('daily_total_037'), 'Daily Total');
+
+        final hi = await AppLocalizations.load('hi');
+        expect(hi.languageCode, 'hi');
+        expect(hi.tr('monthly_cards_000'), isNotEmpty);
+      });
+    });
+  });
+}

@@ -1,0 +1,197 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../../app/router/route_names.dart';
+import '../../../app/router/session_notifier.dart';
+import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
+import '../../../core/localization/app_localizations.dart';
+import '../../../shared/widgets/mc_widgets.dart';
+import '../../auth/providers/auth_providers.dart';
+import '../providers/customer_providers.dart';
+
+/// Customers List screen (Bottom Tab 1) matching Proposed UI Image 1.
+class CustomersScreen extends ConsumerStatefulWidget {
+  const CustomersScreen({super.key});
+
+  @override
+  ConsumerState<CustomersScreen> createState() => _CustomersScreenState();
+}
+
+class _CustomersScreenState extends ConsumerState<CustomersScreen> {
+  final _searchCtrl = TextEditingController();
+  int _typeTab = 0; // 0 = Regular, 1 = Event Organiser, 2 = Suspended
+  String _search = '';
+
+  CustomerFilter get _filter => switch (_typeTab) {
+        1 => CustomerFilter(
+            search: _search,
+            eventCustomer: 'yes',
+            status: 'active',
+          ),
+        2 => CustomerFilter(
+            search: _search,
+            eventCustomer: 'all',
+            status: 'suspend',
+          ),
+        _ => CustomerFilter(
+            search: _search,
+            eventCustomer: 'no',
+            status: 'active',
+          ),
+      };
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openQrScanner() async {
+    final scanned = await context.push<String>(RouteNames.qrScannerPath);
+    if (scanned == null || scanned.isEmpty || !mounted) return;
+
+    // Legacy ScanActivity payload format: "<name>/<customerId>"
+    final parts = scanned.split('/');
+    final idCandidate = parts.length >= 2 ? int.tryParse(parts.last.trim()) : null;
+    if (idCandidate != null && idCandidate > 0) {
+      context.push('${RouteNames.customerDetailPath}?id=$idCandidate');
+    } else {
+      McToast.showInfo(context, 'Scanned QR: $scanned');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = ref.watch(l10nProvider);
+    final role = ref.watch(sessionProvider).role;
+    final filter = _filter;
+    final customersAsync = ref.watch(customersListProvider(filter));
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.sm,
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: McTextField(
+                      controller: _searchCtrl,
+                      hintText: l10n.tr(
+                        'search_by_customer_name_146',
+                        defaultValue: 'Search By Customer Name',
+                      ),
+                      prefixIcon: Icons.search_rounded,
+                      suffixWidget: _search.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _search = '');
+                              },
+                            )
+                          : null,
+                      onChanged: (v) => setState(() => _search = v.trim()),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  IconButton.filledTonal(
+                    tooltip: 'Scan Customer QR',
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppColors.skyTint,
+                      foregroundColor: AppColors.primaryBlue,
+                    ),
+                    icon: const Icon(Icons.qr_code_scanner_rounded),
+                    onPressed: _openQrScanner,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  IconButton.filled(
+                    tooltip: l10n.tr(
+                      'add_new_customer_065',
+                      defaultValue: 'Add New Customer',
+                    ),
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppColors.primaryBlue,
+                      foregroundColor: AppColors.surface,
+                    ),
+                    icon: const Icon(Icons.add_rounded),
+                    onPressed: () => context.push(RouteNames.addCustomerPath),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              McSegmentedTabs(
+                tabs: [
+                  l10n.tr('regular_customer_033', defaultValue: 'Regular'),
+                  l10n.tr('event_organiser_034', defaultValue: 'Event'),
+                  if (role == AppUserRole.vendor) 'Suspended',
+                ],
+                selectedIndex: _typeTab,
+                onChanged: (idx) => setState(() => _typeTab = idx),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: customersAsync.when(
+            loading: () => const McLoadingShimmer(itemCount: 6, itemHeight: 74),
+            error: (err, _) => McErrorView(
+              message: extractErrorMessage(err),
+              onRetry: () => ref.invalidate(customersListProvider(filter)),
+            ),
+            data: (customers) {
+              if (customers.isEmpty) {
+                return McEmptyState(
+                  icon: Icons.groups_outlined,
+                  title: 'No customers found',
+                  subtitle: _search.isNotEmpty
+                      ? 'No customers match "$_search".'
+                      : 'Tap + to add your first customer.',
+                  actionLabel: l10n.tr(
+                    'add_customer_182',
+                    defaultValue: 'Add Customer',
+                  ),
+                  onAction: () => context.push(RouteNames.addCustomerPath),
+                );
+              }
+
+              return RefreshIndicator(
+                onRefresh: () =>
+                    ref.refresh(customersListProvider(filter).future),
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.xs,
+                    AppSpacing.lg,
+                    AppSpacing.xl,
+                  ),
+                  itemCount: customers.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpacing.sm),
+                  itemBuilder: (context, index) {
+                    final customer = customers[index];
+                    return McCustomerCard(
+                      name: customer.name,
+                      phone: customer.contact ?? 'Protected',
+                      isActive: customer.isActive,
+                      onTap: () => context.push(
+                        '${RouteNames.customerDetailPath}?id=${customer.customerId}',
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
