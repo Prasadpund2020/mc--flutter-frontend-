@@ -37,7 +37,11 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
       }
     } catch (err) {
       if (mounted) {
-        McToast.showError(context, extractErrorMessage(err));
+        await McToast.showPlanAwareError(
+          context,
+          error: err,
+          message: extractErrorMessage(err),
+        );
       }
     }
   }
@@ -134,6 +138,7 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
   bool _includeGst = true;
   InvoicePreviewData? _preview;
   bool _isPreviewing = false;
+  String? _sheetError;
 
   @override
   void dispose() {
@@ -141,13 +146,25 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
     super.dispose();
   }
 
+  Future<void> _handleSheetError(Object err) async {
+    final msg = extractErrorMessage(err);
+    if (!mounted) return;
+    setState(() => _sheetError = msg);
+    if (McToast.isPlanLimitError(err, msg)) {
+      await McToast.showPlanAwareError(context, error: err, message: msg);
+    }
+  }
+
   Future<void> _loadPreview() async {
     final cust = _selectedCustomer;
     if (cust == null) {
-      McToast.showError(context, 'Select a customer');
+      setState(() => _sheetError = 'Select a customer');
       return;
     }
-    setState(() => _isPreviewing = true);
+    setState(() {
+      _isPreviewing = true;
+      _sheetError = null;
+    });
     try {
       final res = await ref.read(billingRepositoryProvider).previewInvoice(
             customerId: cust.customerId,
@@ -164,7 +181,7 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
         });
       }
     } catch (err) {
-      if (mounted) McToast.showError(context, extractErrorMessage(err));
+      await _handleSheetError(err);
     } finally {
       if (mounted) setState(() => _isPreviewing = false);
     }
@@ -173,10 +190,11 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
   Future<void> _createAndDownload() async {
     final cust = _selectedCustomer;
     if (cust == null) {
-      McToast.showError(context, 'Select a customer');
+      setState(() => _sheetError = 'Select a customer');
       return;
     }
 
+    setState(() => _sheetError = null);
     final created = await ref
         .read(billingControllerProvider.notifier)
         .createInvoice(
@@ -188,26 +206,30 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
         );
     if (!mounted) return;
     if (created == null) {
-      McToast.showError(
-        context,
-        extractErrorMessage(
-          ref.read(billingControllerProvider).error ?? 'Could not create invoice',
-        ),
-      );
+      final err =
+          ref.read(billingControllerProvider).error ?? 'Could not create invoice';
+      await _handleSheetError(err);
       return;
     }
 
-    McToast.showSuccess(context, 'Invoice #${created.invoiceNo} created');
     if (created.id != null) {
-      final bytes = await ref
-          .read(billingRepositoryProvider)
-          .downloadInvoicePdf(created.id!);
-      await ref.read(fileDownloadServiceProvider).saveAndOpenBytes(
-            bytes: bytes,
-            filename: 'invoice_${created.invoiceNo}.pdf',
-          );
+      try {
+        final bytes = await ref
+            .read(billingRepositoryProvider)
+            .downloadInvoicePdf(created.id!);
+        await ref.read(fileDownloadServiceProvider).saveAndOpenBytes(
+              bytes: bytes,
+              filename: 'invoice_${created.invoiceNo}.pdf',
+            );
+      } catch (err) {
+        await _handleSheetError(err);
+        return;
+      }
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      Navigator.pop(context);
+      McToast.showSuccess(context, 'Invoice #${created.invoiceNo} created');
+    }
   }
 
   @override
@@ -295,6 +317,40 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
                 controller: _gstController,
               ),
               const SizedBox(height: AppSpacing.md),
+            ],
+            if (_sheetError != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(AppSpacing.sm + 2),
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.dangerBg,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                  border: Border.all(
+                    color: AppColors.danger.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      color: AppColors.danger,
+                      size: 18,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        _sheetError!,
+                        style: const TextStyle(
+                          color: AppColors.danger,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
             Row(
               children: [

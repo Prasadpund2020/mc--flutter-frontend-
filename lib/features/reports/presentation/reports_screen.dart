@@ -73,7 +73,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       }
     } catch (err) {
       if (mounted) {
-        McToast.showError(context, extractErrorMessage(err));
+        await McToast.showPlanAwareError(
+          context,
+          error: err,
+          message: extractErrorMessage(err),
+        );
       }
     } finally {
       if (mounted) setState(() => _isDownloading = false);

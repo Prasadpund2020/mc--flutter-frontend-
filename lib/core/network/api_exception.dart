@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:dio/dio.dart';
 
 enum ApiErrorType {
@@ -59,7 +60,27 @@ class ApiException implements Exception {
 
   static ApiException _fromResponse(Response<dynamic>? response) {
     final status = response?.statusCode;
-    final data = response?.data;
+    dynamic data = response?.data;
+
+    if (data is List<int>) {
+      try {
+        final decoded = jsonDecode(utf8.decode(data, allowMalformed: true));
+        if (decoded is Map<String, dynamic>) {
+          data = decoded;
+        }
+      } catch (_) {
+        // Non-JSON error bytes; keep default message.
+      }
+    } else if (data is String && data.trimLeft().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(data);
+        if (decoded is Map<String, dynamic>) {
+          data = decoded;
+        }
+      } catch (_) {
+        // Non-JSON string; keep default message.
+      }
+    }
 
     String serverMessage = 'Something went wrong. Please try again.';
     dynamic details;

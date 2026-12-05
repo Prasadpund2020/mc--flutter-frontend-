@@ -13,6 +13,7 @@ import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/data/models/geo_models.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../../products/data/models/product_models.dart';
+import '../../products/presentation/product_form_sheet.dart';
 import '../../products/providers/product_providers.dart';
 import '../../routes/data/models/route_models.dart';
 import '../../routes/providers/route_providers.dart';
@@ -114,9 +115,7 @@ class _AddEditCustomerScreenState
         address: _addressCtrl.text.trim(),
         cityId: _selectedCityId,
         rate: num.tryParse(_rateCtrl.text.trim()),
-        balanceCan: int.tryParse(_balanceCtrl.text.trim()),
         dispenser: int.tryParse(_dispenserCtrl.text.trim()),
-        dueAmount: int.tryParse(_dueCtrl.text.trim()),
         eventCustomer: _eventCustomer,
         gst: _gstCtrl.text.trim(),
       );
@@ -128,6 +127,41 @@ class _AddEditCustomerScreenState
         final err = ref.read(customerControllerProvider).error;
         if (err != null) McToast.showError(context, extractErrorMessage(err));
       }
+      return;
+    }
+
+    final activeProducts =
+        ref.read(productsListProvider).asData?.value.active ?? const [];
+    if (activeProducts.isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.inventory_2_outlined, color: AppColors.primaryBlue),
+              SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text('Add Product First')),
+            ],
+          ),
+          content: const Text(
+            'At least 1 active product is required before adding a customer.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                ProductFormSheet.show(context);
+              },
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('Add Product'),
+            ),
+          ],
+        ),
+      );
       return;
     }
 
@@ -467,6 +501,63 @@ class _AddEditCustomerScreenState
                         productsAsync.when(
                           data: (res) {
                             final products = res.active;
+                            if (products.isEmpty) {
+                              return Container(
+                                padding: const EdgeInsets.all(AppSpacing.md),
+                                decoration: BoxDecoration(
+                                  color: AppColors.warningBg,
+                                  borderRadius: BorderRadius.circular(
+                                    AppSpacing.radiusMd,
+                                  ),
+                                  border: Border.all(
+                                    color: AppColors.warning
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.inventory_2_outlined,
+                                      color: AppColors.warning,
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    const Expanded(
+                                      child: Text(
+                                        'Add at least 1 product first to assign to customers.',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.controlNavy,
+                                        ),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          ProductFormSheet.show(context),
+                                      child: const Text('Add Product'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+
+                            if (_selectedProductId == null) {
+                              final preferred = products.firstWhere(
+                                (p) => p.defaultProduct,
+                                orElse: () => products.first,
+                              );
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted && _selectedProductId == null) {
+                                  setState(() {
+                                    _selectedProductId = preferred.id;
+                                    if (_rateCtrl.text.trim().isEmpty) {
+                                      _rateCtrl.text = '${preferred.rate}';
+                                    }
+                                  });
+                                }
+                              });
+                            }
+
                             final selected = products
                                 .where((p) => p.id == _selectedProductId)
                                 .firstOrNull;
@@ -474,6 +565,8 @@ class _AddEditCustomerScreenState
                               hintText: 'Select product',
                               prefixIcon: Icons.inventory_2_outlined,
                               value: selected,
+                              validator: (v) =>
+                                  v == null ? 'Please select a product' : null,
                               items: products
                                   .map((p) => DropdownMenuItem(
                                         value: p,
@@ -507,11 +600,34 @@ class _AddEditCustomerScreenState
                         controller: _balanceCtrl,
                         hintText: 'Balance Jar of Previous Date',
                         prefixIcon: Icons.balance_rounded,
+                        readOnly: _isEdit,
+                        suffixWidget: _isEdit
+                            ? const Icon(
+                                Icons.lock_outline_rounded,
+                                size: 18,
+                                color: AppColors.mutedText,
+                              )
+                            : null,
                         keyboardType: TextInputType.number,
                         inputFormatters: [
                           FilteringTextInputFormatter.digitsOnly,
                         ],
                       ),
+                      if (_isEdit) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                          ),
+                          child: Text(
+                            "Opening balance & previous due can't be changed once created.",
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.mutedText,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: AppSpacing.md),
                       Row(
                         children: [
@@ -570,6 +686,14 @@ class _AddEditCustomerScreenState
                               controller: _dueCtrl,
                               hintText: 'Previous Due (opt.)',
                               prefixIcon: Icons.account_balance_wallet_outlined,
+                              readOnly: _isEdit,
+                              suffixWidget: _isEdit
+                                  ? const Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 18,
+                                      color: AppColors.mutedText,
+                                    )
+                                  : null,
                               keyboardType: TextInputType.number,
                             ),
                           ),

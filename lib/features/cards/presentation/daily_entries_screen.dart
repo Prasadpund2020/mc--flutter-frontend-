@@ -16,7 +16,9 @@ import '../data/models/card_models.dart';
 import '../providers/card_providers.dart';
 import 'customer_monthly_card_screen.dart';
 
-/// Daily Jar Entries screen (Bottom Tab 2): matches Proposed UI Screen 3 + `card.html`.
+enum _CardSortField { sold, empty, balance, pendingPay }
+
+/// Daily Jar Entries screen (Bottom Tab 2): searchable customer cards with quick `+` entry sheet.
 class DailyEntriesScreen extends ConsumerStatefulWidget {
   const DailyEntriesScreen({super.key});
 
@@ -25,49 +27,46 @@ class DailyEntriesScreen extends ConsumerStatefulWidget {
 }
 
 class _DailyEntriesScreenState extends ConsumerState<DailyEntriesScreen> {
-  final _soldController = TextEditingController(text: '1');
-  final _emptyController = TextEditingController(text: '0');
+  final _searchCtrl = TextEditingController();
 
-  CustomerItem? _selectedCustomer;
-  CustomerProductAssignment? _selectedProduct;
   DateTime _selectedDate = DateTime.now();
-  bool _shareOnWhatsApp = true;
-  int? _editingCardId;
-  int _customerTypeFilter = 0; // 0: All, 1: Regular, 2: Event
+  int _customerTypeTab = 0; // 0: Regular Customer, 1: Event Organiser
+  String _search = '';
+  _CardSortField? _sortField;
+  bool _sortDesc = true;
+  bool _onlyDue = false;
+  bool _onlyEnteredToday = false;
 
   @override
   void dispose() {
-    _soldController.dispose();
-    _emptyController.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
-  int get _soldQty => int.tryParse(_soldController.text.trim()) ?? 0;
-  int get _emptyQty => int.tryParse(_emptyController.text.trim()) ?? 0;
   String get _isoDate => Formatters.isoDate(_selectedDate);
+  bool get _isToday => _isoDate == Formatters.isoDate(DateTime.now());
 
-  void _stepSold(int delta) {
-    final next = (_soldQty + delta).clamp(0, 9999);
-    setState(() {
-      _soldController.text = '$next';
-    });
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null && mounted) {
+      setState(() => _selectedDate = picked);
+    }
   }
 
-  void _stepEmpty(int delta) {
-    final next = (_emptyQty + delta).clamp(0, 9999);
+  void _toggleSort(_CardSortField field) {
     setState(() {
-      _emptyController.text = '$next';
-    });
-  }
-
-  void _resetForm({bool clearCustomer = false}) {
-    setState(() {
-      _editingCardId = null;
-      _soldController.text = '1';
-      _emptyController.text = '0';
-      if (clearCustomer) {
-        _selectedCustomer = null;
-        _selectedProduct = null;
+      if (_sortField != field) {
+        _sortField = field;
+        _sortDesc = true;
+      } else if (_sortDesc) {
+        _sortDesc = false;
+      } else {
+        _sortField = null;
       }
     });
   }
@@ -87,123 +86,33 @@ class _DailyEntriesScreenState extends ConsumerState<DailyEntriesScreen> {
     }
 
     if (match != null) {
-      setState(() {
-        _selectedCustomer = match;
-        _selectedProduct = null;
-        _editingCardId = null;
-      });
-      McToast.showSuccess(context, 'Selected ${match.name}');
+      await _openQuickEntrySheet(customer: match);
     } else {
       McToast.showError(context, 'No matching active customer for QR');
     }
   }
 
-  Future<void> _submitEntry(CardEntryPreview? preview) async {
-    final customer = _selectedCustomer;
-    final product = _selectedProduct;
-    if (customer == null || product == null) {
-      McToast.showError(context, 'Please select a customer and product');
-      return;
-    }
-
-    final sold = num.tryParse(_soldController.text.trim()) ?? -1;
-    final empty = (preview?.returnable ?? true)
-        ? (int.tryParse(_emptyController.text.trim()) ?? 0)
-        : 0;
-    if (sold < 0) {
-      McToast.showError(context, 'Enter valid sold quantity');
-      return;
-    }
-
-    final controller = ref.read(cardControllerProvider.notifier);
-    CardEntryItem? saved;
-    if (_editingCardId != null) {
-      saved = await controller.updateCardEntry(
-        _editingCardId!,
-        customerId: customer.customerId,
-        purchaseCan: sold,
-        emptyCan: empty,
-        date: _isoDate,
-      );
-    } else {
-      saved = await controller.createCardEntry(
-        customerId: customer.customerId,
-        productId: product.productId,
-        purchaseCan: sold,
-        emptyCan: empty,
-        date: _isoDate,
-      );
-    }
-
-    if (!mounted) return;
-    final state = ref.read(cardControllerProvider);
-    if (state.hasError || saved == null) {
-      McToast.showError(
-        context,
-        extractErrorMessage(state.error ?? 'Failed to save entry'),
-      );
-      return;
-    }
-
-    McToast.showSuccess(
-      context,
-      _editingCardId != null ? 'Entry updated' : 'Daily entry saved',
-    );
-
-    final contact = customer.contact ?? '';
-    if (_shareOnWhatsApp && contact.isNotEmpty) {
-      final msg =
-          'Hello ${customer.name},\nDelivery update (${Formatters.displayDate(_selectedDate)}):\n'
-          'Product: ${product.productName}\n'
-          'Sold: ${saved.purchaseCan.toStringAsFixed(saved.purchaseCan % 1 == 0 ? 0 : 1)}\n'
-          '${saved.returnable ? 'Empty Returned: ${saved.emptyCan}\nBottle Balance: ${saved.balanceCan}\n' : ''}'
-          'Amount: ${Formatters.currency(saved.amount)}\n- Monthly Cards';
-      await ref.read(launcherServiceProvider).openWhatsApp(
-            phoneDigits: contact,
-            message: msg,
-          );
-    }
-
-    _resetForm();
-  }
-
-  Future<void> _deleteEntry(CardEntryItem item) async {
-    final confirmed = await showDialog<bool>(
+  Future<void> _openQuickEntrySheet({
+    required CustomerItem customer,
+  }) async {
+    final saved = await showModalBottomSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Card Entry'),
-        content: Text(
-          'Delete ${item.productName} entry for ${item.customerName.isEmpty ? 'Customer #${item.customerId}' : item.customerName}?',
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppSpacing.radiusLg + 4),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
+      ),
+      builder: (ctx) => _QuickEntrySheet(
+        customer: customer,
+        initialDate: _selectedDate,
       ),
     );
-    if (confirmed != true || !mounted) return;
 
-    final ok = await ref.read(cardControllerProvider.notifier).deleteCardEntry(
-          cardId: item.cardId,
-          customerId: item.customerId,
-        );
-    if (!mounted) return;
-    if (ok) {
-      McToast.showSuccess(context, 'Entry deleted');
-    } else {
-      McToast.showError(
-        context,
-        extractErrorMessage(
-          ref.read(cardControllerProvider).error ?? 'Failed to delete entry',
-        ),
-      );
+    if (saved == true && mounted) {
+      ref.invalidate(allActiveCustomersProvider);
+      ref.invalidate(dailyCardsProvider);
     }
   }
 
@@ -228,68 +137,804 @@ class _DailyEntriesScreenState extends ConsumerState<DailyEntriesScreen> {
     }
 
     final customersAsync = ref.watch(allActiveCustomersProvider);
-    final dailyAsync = ref.watch(dailyCardsProvider(DailyCardsQuery(date: _isoDate)));
-    final cardActionState = ref.watch(cardControllerProvider);
-    final isSubmitting = cardActionState.isLoading;
-
+    final dailyAsync = ref.watch(
+      dailyCardsProvider(DailyCardsQuery(date: _isoDate)),
+    );
     final customers = customersAsync.value ?? const <CustomerItem>[];
-    final currentCustomer = _selectedCustomer != null &&
-            customers.any((c) => c.customerId == _selectedCustomer!.customerId)
-        ? customers.firstWhere(
-            (c) => c.customerId == _selectedCustomer!.customerId,
-          )
-        : (customers.isNotEmpty ? customers.first : null);
+    final dailyEntries = dailyAsync.value?.items ?? const <CardEntryItem>[];
 
-    // Sync default customer cleanly after load.
-    if (_selectedCustomer == null && currentCustomer != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _selectedCustomer == null) {
-          setState(() => _selectedCustomer = currentCustomer);
+    // Aggregate selected date entries per customer so non-today dates stay accurate too.
+    final soldByCustomer = <int, double>{};
+    final emptyByCustomer = <int, int>{};
+    final productsByCustomer = <int, List<String>>{};
+    for (final e in dailyEntries) {
+      soldByCustomer[e.customerId] =
+          (soldByCustomer[e.customerId] ?? 0) + e.purchaseCan;
+      emptyByCustomer[e.customerId] =
+          (emptyByCustomer[e.customerId] ?? 0) + e.emptyCan;
+      if (e.productName.isNotEmpty) {
+        productsByCustomer.putIfAbsent(e.customerId, () => []);
+        if (!productsByCustomer[e.customerId]!.contains(e.productName)) {
+          productsByCustomer[e.customerId]!.add(e.productName);
         }
+      }
+    }
+
+    int soldFor(CustomerItem c) => _isToday
+        ? (c.summary?.todaySold ?? (soldByCustomer[c.customerId]?.toInt() ?? 0))
+        : (soldByCustomer[c.customerId]?.toInt() ?? 0);
+
+    int emptyFor(CustomerItem c) => _isToday
+        ? (c.summary?.todayEmpty ?? (emptyByCustomer[c.customerId] ?? 0))
+        : (emptyByCustomer[c.customerId] ?? 0);
+
+    int balanceFor(CustomerItem c) =>
+        c.summary?.bottleBalance ?? c.balanceCan;
+
+    num pendingFor(CustomerItem c) {
+      final s = c.summary;
+      if (s == null) return c.dueAmount;
+      return s.paymentStatus == 'advance' ? -s.paymentBalance : s.paymentBalance;
+    }
+
+    final q = _search.trim().toLowerCase();
+    final wantEvent = _customerTypeTab == 1;
+    final filtered = customers.where((c) {
+      if (c.eventCustomer != wantEvent) return false;
+      if (q.isNotEmpty) {
+        final nameMatch = c.name.toLowerCase().contains(q);
+        final phoneMatch = (c.contact ?? '').toLowerCase().contains(q);
+        if (!nameMatch && !phoneMatch) return false;
+      }
+      if (_onlyDue && pendingFor(c) <= 0) return false;
+      if (_onlyEnteredToday && soldFor(c) <= 0 && emptyFor(c) <= 0) return false;
+      return true;
+    }).toList();
+
+    if (_sortField != null) {
+      filtered.sort((a, b) {
+        final cmp = switch (_sortField!) {
+          _CardSortField.sold => soldFor(a).compareTo(soldFor(b)),
+          _CardSortField.empty => emptyFor(a).compareTo(emptyFor(b)),
+          _CardSortField.balance => balanceFor(a).compareTo(balanceFor(b)),
+          _CardSortField.pendingPay => pendingFor(a).compareTo(pendingFor(b)),
+        };
+        return _sortDesc ? -cmp : cmp;
       });
     }
 
-    final productsAsync = currentCustomer != null
-        ? ref.watch(customerProductsProvider(currentCustomer.customerId))
-        : const AsyncData(<CustomerProductAssignment>[]);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.xs,
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: McTextField(
+                      controller: _searchCtrl,
+                      hintText: l10n.tr(
+                        'search_by_customer_032',
+                        defaultValue: 'Search by Customer',
+                      ),
+                      prefixIcon: Icons.search_rounded,
+                      suffixWidget: _search.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _search = '');
+                              },
+                            )
+                          : null,
+                      onChanged: (v) => setState(() => _search = v),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs + 2),
+                  InkWell(
+                    onTap: _pickDate,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.sm + 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusPill),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.calendar_today_rounded,
+                            size: 16,
+                            color: AppColors.primaryBlue,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _isToday
+                                ? 'Today'
+                                : Formatters.displayDate(_selectedDate)
+                                    .substring(0, 6),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.controlNavy,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Material(
+                    color: AppColors.skyTint,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+                    child: IconButton(
+                      tooltip: 'Scan Customer QR',
+                      icon: const Icon(
+                        Icons.qr_code_scanner_rounded,
+                        color: AppColors.primaryBlue,
+                      ),
+                      onPressed: () => _scanCustomerQr(customers),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm + 2),
+              McSegmentedTabs(
+                tabs: [
+                  l10n.tr(
+                    'regular_customer_033',
+                    defaultValue: 'Regular Customer',
+                  ),
+                  l10n.tr(
+                    'event_organiser_034',
+                    defaultValue: 'Event Organiser',
+                  ),
+                ],
+                selectedIndex: _customerTypeTab,
+                onChanged: (idx) => setState(() => _customerTypeTab = idx),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _SortFilterChip(
+                      label: l10n.tr('sold_029', defaultValue: 'Sold'),
+                      active: _sortField == _CardSortField.sold,
+                      descending: _sortDesc,
+                      onTap: () => _toggleSort(_CardSortField.sold),
+                    ),
+                    const SizedBox(width: AppSpacing.xs + 2),
+                    _SortFilterChip(
+                      label: l10n.tr('empty_030', defaultValue: 'Empty').trim(),
+                      active: _sortField == _CardSortField.empty,
+                      descending: _sortDesc,
+                      onTap: () => _toggleSort(_CardSortField.empty),
+                    ),
+                    const SizedBox(width: AppSpacing.xs + 2),
+                    _SortFilterChip(
+                      label: l10n.tr('balance_031', defaultValue: 'Balance'),
+                      active: _sortField == _CardSortField.balance,
+                      descending: _sortDesc,
+                      onTap: () => _toggleSort(_CardSortField.balance),
+                    ),
+                    const SizedBox(width: AppSpacing.xs + 2),
+                    _SortFilterChip(
+                      label: l10n.tr('pend_pay_036', defaultValue: 'Pend. Pay.'),
+                      active: _sortField == _CardSortField.pendingPay,
+                      descending: _sortDesc,
+                      onTap: () => _toggleSort(_CardSortField.pendingPay),
+                    ),
+                    const SizedBox(width: AppSpacing.xs + 2),
+                    _ToggleFilterChip(
+                      label: 'Due Only',
+                      selected: _onlyDue,
+                      onTap: () => setState(() => _onlyDue = !_onlyDue),
+                    ),
+                    const SizedBox(width: AppSpacing.xs + 2),
+                    _ToggleFilterChip(
+                      label: 'Entered',
+                      selected: _onlyEnteredToday,
+                      onTap: () => setState(
+                        () => _onlyEnteredToday = !_onlyEnteredToday,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () async {
+              ref.invalidate(allActiveCustomersProvider);
+              ref.invalidate(dailyCardsProvider);
+            },
+            child: customersAsync.when(
+              loading: () => const Padding(
+                padding: EdgeInsets.all(AppSpacing.lg),
+                child: McLoadingShimmer(itemCount: 5, itemHeight: 110),
+              ),
+              error: (err, _) => McErrorView(
+                message: extractErrorMessage(err),
+                onRetry: () => ref.invalidate(allActiveCustomersProvider),
+              ),
+              data: (_) {
+                if (filtered.isEmpty) {
+                  return ListView(
+                    padding: const EdgeInsets.all(AppSpacing.xl),
+                    children: [
+                      McEmptyState(
+                        title: _search.isNotEmpty || _onlyDue || _onlyEnteredToday
+                            ? 'No matching customers'
+                            : 'No active customers',
+                        subtitle: _search.isNotEmpty || _onlyDue || _onlyEnteredToday
+                            ? 'Try clearing search or filter chips.'
+                            : 'Add customers first to manage daily jar cards.',
+                        icon: Icons.credit_card_outlined,
+                      ),
+                    ],
+                  );
+                }
+
+                return ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.xs,
+                    AppSpacing.lg,
+                    AppSpacing.lg,
+                  ),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpacing.sm),
+                  itemBuilder: (context, index) {
+                    final customer = filtered[index];
+                    final sold = soldFor(customer);
+                    final empty = emptyFor(customer);
+                    final balance = balanceFor(customer);
+                    final summary = customer.summary;
+                    final isAdvance = summary?.paymentStatus == 'advance';
+                    final payAmt = summary?.paymentBalance ?? customer.dueAmount;
+                    final productTags = _isToday
+                        ? (summary?.todayProducts ?? const <String>[])
+                        : (productsByCustomer[customer.customerId] ??
+                            const <String>[]);
+
+                    return _CustomerDailyCard(
+                      customer: customer,
+                      sold: sold,
+                      empty: empty,
+                      balance: balance,
+                      paymentAmount: payAmt,
+                      isAdvance: isAdvance,
+                      productLabel:
+                          productTags.isNotEmpty ? productTags.first : '',
+                      onCall: () {
+                        final phone = customer.contact?.trim() ?? '';
+                        if (phone.isEmpty) {
+                          McToast.showInfo(context, 'No mobile number saved');
+                          return;
+                        }
+                        ref.read(launcherServiceProvider).callPhone(phone);
+                      },
+                      onOpenCard: () => context.push(
+                        '${RouteNames.customerCardsPath}?id=${customer.customerId}',
+                      ),
+                      onQuickAdd: () => _openQuickEntrySheet(
+                        customer: customer,
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SortFilterChip extends StatelessWidget {
+  const _SortFilterChip({
+    required this.label,
+    required this.active,
+    required this.descending,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool active;
+  final bool descending;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: active ? AppColors.skyTint : AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+        side: BorderSide(
+          color: active ? AppColors.primaryBlue : AppColors.border,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs + 3,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                  color: active ? AppColors.primaryBlue : AppColors.slate,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                active
+                    ? (descending
+                        ? Icons.arrow_downward_rounded
+                        : Icons.arrow_upward_rounded)
+                    : Icons.swap_vert_rounded,
+                size: 14,
+                color: active ? AppColors.primaryBlue : AppColors.mutedText,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ToggleFilterChip extends StatelessWidget {
+  const _ToggleFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primaryBlue : AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+        side: BorderSide(
+          color: selected ? AppColors.primaryBlue : AppColors.border,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs + 3,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (selected) ...[
+                const Icon(
+                  Icons.check_rounded,
+                  size: 14,
+                  color: AppColors.surface,
+                ),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? AppColors.surface : AppColors.slate,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CustomerDailyCard extends StatelessWidget {
+  const _CustomerDailyCard({
+    required this.customer,
+    required this.sold,
+    required this.empty,
+    required this.balance,
+    required this.paymentAmount,
+    required this.isAdvance,
+    required this.productLabel,
+    required this.onCall,
+    required this.onOpenCard,
+    required this.onQuickAdd,
+  });
+
+  final CustomerItem customer;
+  final int sold;
+  final int empty;
+  final int balance;
+  final num paymentAmount;
+  final bool isAdvance;
+  final String productLabel;
+  final VoidCallback onCall;
+  final VoidCallback onOpenCard;
+  final VoidCallback onQuickAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final payColor = paymentAmount <= 0
+        ? AppColors.slate
+        : (isAdvance ? AppColors.activeGreen : AppColors.danger);
+
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpenCard,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm + 4,
+                AppSpacing.md,
+                AppSpacing.sm + 4,
+              ),
+              child: Row(
+                children: [
+                  Material(
+                    color: AppColors.skyTint,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: onCall,
+                      child: const SizedBox(
+                        width: 38,
+                        height: 38,
+                        child: Icon(
+                          Icons.call_rounded,
+                          color: AppColors.primaryBlue,
+                          size: 19,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          customer.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.controlNavy,
+                                  ),
+                        ),
+                        if (productLabel.isNotEmpty)
+                          Text(
+                            productLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.mutedText,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Material(
+                    color: AppColors.primaryBlue,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: onQuickAdd,
+                      child: const SizedBox(
+                        width: 36,
+                        height: 36,
+                        child: Icon(
+                          Icons.add_rounded,
+                          color: AppColors.surface,
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: AppColors.border),
+            IntrinsicHeight(
+              child: Row(
+                children: [
+                  _MetricCell(
+                    label: 'Sold',
+                    value: '$sold',
+                    valueColor: sold > 0
+                        ? AppColors.primaryBlue
+                        : AppColors.controlNavy,
+                  ),
+                  const VerticalDivider(width: 1, color: AppColors.border),
+                  _MetricCell(
+                    label: 'Empty',
+                    value: '$empty',
+                    valueColor: AppColors.controlNavy,
+                  ),
+                  const VerticalDivider(width: 1, color: AppColors.border),
+                  _MetricCell(
+                    label: 'Balance',
+                    value: '$balance',
+                    valueColor: balance > 0
+                        ? AppColors.warning
+                        : AppColors.controlNavy,
+                  ),
+                  const VerticalDivider(width: 1, color: AppColors.border),
+                  _MetricCell(
+                    label: isAdvance ? 'Adv.' : 'Pend. Pay.',
+                    value: Formatters.currency(paymentAmount),
+                    valueColor: payColor,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MetricCell extends StatelessWidget {
+  const _MetricCell({
+    required this.label,
+    required this.value,
+    required this.valueColor,
+  });
+
+  final String label;
+  final String value;
+  final Color valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xs,
+          vertical: AppSpacing.sm,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppColors.mutedText,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: valueColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickEntrySheet extends ConsumerStatefulWidget {
+  const _QuickEntrySheet({
+    required this.customer,
+    required this.initialDate,
+  });
+
+  final CustomerItem customer;
+  final DateTime initialDate;
+
+  @override
+  ConsumerState<_QuickEntrySheet> createState() => _QuickEntrySheetState();
+}
+
+class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
+  final _soldController = TextEditingController(text: '1');
+  final _emptyController = TextEditingController(text: '0');
+  late final TextEditingController _balanceController =
+      TextEditingController(text: '${widget.customer.balanceCan + 1}');
+
+  CustomerProductAssignment? _selectedProduct;
+  late DateTime _selectedDate = widget.initialDate;
+  bool _shareOnWhatsApp = true;
+  bool _balanceEditedManually = false;
+  int? _syncedProductId;
+  int? _syncedPrevBalance;
+
+  @override
+  void dispose() {
+    _soldController.dispose();
+    _emptyController.dispose();
+    _balanceController.dispose();
+    super.dispose();
+  }
+
+  int get _soldQty => int.tryParse(_soldController.text.trim()) ?? 0;
+  int get _emptyQty => int.tryParse(_emptyController.text.trim()) ?? 0;
+  int get _balanceQty => int.tryParse(_balanceController.text.trim()) ?? 0;
+  String get _isoDate => Formatters.isoDate(_selectedDate);
+
+  void _syncAutoBalance(CardEntryPreview? preview) {
+    if (_balanceEditedManually) return;
+    final projected = preview?.projectedBalance(
+          sold: _soldQty,
+          empty: _emptyQty,
+        ) ??
+        (widget.customer.balanceCan + _soldQty - _emptyQty);
+    _balanceController.text = '$projected';
+  }
+
+  void _stepSold(int delta, CardEntryPreview? preview) {
+    final next = (_soldQty + delta).clamp(0, 9999);
+    setState(() {
+      _soldController.text = '$next';
+      _syncAutoBalance(preview);
+    });
+  }
+
+  void _stepEmpty(int delta, CardEntryPreview? preview) {
+    final next = (_emptyQty + delta).clamp(0, 9999);
+    setState(() {
+      _emptyController.text = '$next';
+      _syncAutoBalance(preview);
+    });
+  }
+
+  void _stepBalance(int delta) {
+    final next = _balanceQty + delta;
+    setState(() {
+      _balanceEditedManually = true;
+      _balanceController.text = '$next';
+    });
+  }
+
+  Future<void> _submit(
+    CustomerProductAssignment? activeProduct,
+    CardEntryPreview? preview,
+  ) async {
+    final customer = widget.customer;
+    if (activeProduct == null) {
+      McToast.showError(context, 'Please select a product');
+      return;
+    }
+
+    final sold = num.tryParse(_soldController.text.trim()) ?? -1;
+    final isReturnable = preview?.returnable ?? true;
+    final empty = isReturnable
+        ? (int.tryParse(_emptyController.text.trim()) ?? 0)
+        : 0;
+    final manualBalance = isReturnable && _balanceEditedManually
+        ? int.tryParse(_balanceController.text.trim())
+        : null;
+    if (sold < 0) {
+      McToast.showError(context, 'Enter valid sold quantity');
+      return;
+    }
+
+    final saved = await ref.read(cardControllerProvider.notifier).createCardEntry(
+          customerId: customer.customerId,
+          productId: activeProduct.productId,
+          purchaseCan: sold,
+          emptyCan: empty,
+          balanceCan: manualBalance,
+          date: _isoDate,
+        );
+
+    if (!mounted) return;
+    final state = ref.read(cardControllerProvider);
+    if (state.hasError || saved == null) {
+      final err = state.error ?? 'Failed to save entry';
+      await McToast.showPlanAwareError(
+        context,
+        error: err,
+        message: extractErrorMessage(err),
+      );
+      return;
+    }
+
+    final contact = customer.contact ?? '';
+    if (_shareOnWhatsApp && contact.isNotEmpty) {
+      final msg =
+          'Hello ${customer.name},\nDelivery update (${Formatters.displayDate(_selectedDate)}):\n'
+          'Product: ${activeProduct.productName}\n'
+          'Sold: ${saved.purchaseCan.toStringAsFixed(saved.purchaseCan % 1 == 0 ? 0 : 1)}\n'
+          '${saved.returnable ? 'Empty Returned: ${saved.emptyCan}\nBottle Balance: ${saved.balanceCan}\n' : ''}'
+          'Amount: ${Formatters.currency(saved.amount)}\n- Monthly Cards';
+      await ref.read(launcherServiceProvider).openWhatsApp(
+            phoneDigits: contact,
+            message: msg,
+          );
+    }
+
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+    McToast.showSuccess(context, 'Daily entry saved');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = ref.watch(l10nProvider);
+    final isSubmitting = ref.watch(cardControllerProvider).isLoading;
+    final customer = widget.customer;
+
+    final productsAsync =
+        ref.watch(customerProductsProvider(customer.customerId));
     final customerProducts =
         productsAsync.value ?? const <CustomerProductAssignment>[];
 
     CustomerProductAssignment? activeProduct;
     if (customerProducts.isNotEmpty) {
-      final selectedIdx = _selectedProduct == null
+      final idx = _selectedProduct == null
           ? -1
           : customerProducts.indexWhere(
               (p) => p.productId == _selectedProduct!.productId,
             );
-      activeProduct = selectedIdx >= 0
-          ? customerProducts[selectedIdx]
+      activeProduct = idx >= 0
+          ? customerProducts[idx]
           : customerProducts.firstWhere(
               (p) => p.defaultProduct,
               orElse: () => customerProducts.first,
             );
-      if (_selectedProduct?.productId != activeProduct.productId ||
-          _selectedProduct?.assignmentId != activeProduct.assignmentId) {
-        final resolved = activeProduct;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            setState(() => _selectedProduct = resolved);
-          }
-        });
-      }
-    } else if (_selectedProduct != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _selectedProduct != null) {
-          setState(() => _selectedProduct = null);
-        }
-      });
     }
 
-    final previewAsync = (currentCustomer != null && activeProduct != null)
+    final previewAsync = activeProduct != null
         ? ref.watch(
             cardPreviewProvider(
               CardPreviewQuery(
-                customerId: currentCustomer.customerId,
+                customerId: customer.customerId,
                 productId: activeProduct.productId,
                 date: _isoDate,
               ),
@@ -298,461 +943,236 @@ class _DailyEntriesScreenState extends ConsumerState<DailyEntriesScreen> {
         : null;
     final preview = previewAsync?.value;
     final isReturnable = preview?.returnable ?? true;
-    final projectedBalance = preview?.projectedBalance(
-          sold: _soldQty,
-          empty: _emptyQty,
-        ) ??
-        ((currentCustomer?.balanceCan ?? 0) + _soldQty - _emptyQty);
 
-    final dailySummary = dailyAsync.value?.summary ?? const DailyCardsSummary();
-    final eventByCustomerId = {
-      for (final c in customers) c.customerId: c.eventCustomer,
-    };
+    if (preview != null &&
+        !_balanceEditedManually &&
+        (_syncedProductId != preview.productId ||
+            _syncedPrevBalance != preview.previousBottleBalance)) {
+      _syncedProductId = preview.productId;
+      _syncedPrevBalance = preview.previousBottleBalance;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_balanceEditedManually) {
+          setState(() => _syncAutoBalance(preview));
+        }
+      });
+    }
 
-    return Column(
-      children: [
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () async {
-              ref.invalidate(allActiveCustomersProvider);
-              ref.invalidate(dailyCardsProvider);
-              if (currentCustomer != null) {
-                ref.invalidate(
-                  customerProductsProvider(currentCustomer.customerId),
-                );
-                ref.invalidate(cardPreviewProvider);
-              }
-            },
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.sm,
-                AppSpacing.lg,
-                AppSpacing.md,
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.xl,
+          AppSpacing.md,
+          AppSpacing.xl,
+          MediaQuery.viewInsetsOf(context).bottom + AppSpacing.lg,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+                  ),
+                ),
               ),
-              children: [
-                // Customer Pill Selector + QR shortcut (Proposed UI Image 1)
-                Row(
-                  children: [
-                    Expanded(
-                      child: McDropdownField<CustomerItem>(
-                        hintText: l10n.tr(
-                          'select_customer',
-                          defaultValue: 'Select Customer',
-                        ),
-                        prefixIcon: Icons.person_outline_rounded,
-                        value: currentCustomer,
-                        items: customers
-                            .map(
-                              (c) => DropdownMenuItem<CustomerItem>(
-                                value: c,
-                                child: Text(
-                                  c.name,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (c) {
-                          setState(() {
-                            _selectedCustomer = c;
-                            _selectedProduct = null;
-                            _editingCardId = null;
-                          });
-                        },
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: AppColors.skyTint,
+                    child: Text(
+                      Formatters.initials(customer.name),
+                      style: const TextStyle(
+                        color: AppColors.primaryBlue,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Material(
-                      color: AppColors.skyTint,
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-                      child: IconButton(
-                        tooltip: 'Scan Customer QR',
-                        icon: const Icon(
-                          Icons.qr_code_scanner_rounded,
-                          color: AppColors.primaryBlue,
-                        ),
-                        onPressed: () => _scanCustomerQr(customers),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.md),
-
-                // Entry Form Card
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _editingCardId != null
-                                    ? 'Edit Entry #$_editingCardId'
-                                    : l10n.tr(
-                                        'add_entry_079',
-                                        defaultValue: 'Add Jar Entry',
-                                      ),
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ),
-                            if (currentCustomer != null)
-                              TextButton.icon(
-                                onPressed: () => context.push(
-                                  '${RouteNames.customerCardsPath}?id=${currentCustomer.customerId}',
-                                ),
-                                icon: const Icon(
-                                  Icons.calendar_view_month_rounded,
-                                  size: 16,
-                                ),
-                                label: const Text('Monthly Card'),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        McDateField(
-                          label: l10n.tr('date', defaultValue: 'Date'),
-                          selectedDate: _selectedDate,
-                          onDateSelected: (d) => setState(() {
-                            _selectedDate = d;
-                          }),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        McDropdownField<CustomerProductAssignment>(
-                          hintText: l10n.tr(
-                            'select_product',
-                            defaultValue: 'Select Product',
-                          ),
-                          prefixIcon: Icons.inventory_2_outlined,
-                          value: activeProduct,
-                          items: customerProducts
-                              .map(
-                                (p) =>
-                                    DropdownMenuItem<CustomerProductAssignment>(
-                                  value: p,
-                                  child: Text(
-                                    '${p.productName} (${Formatters.currency(p.rate)})',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (p) => setState(() {
-                            _selectedProduct = p;
-                          }),
-                        ),
-                        if (preview != null) ...[
-                          const SizedBox(height: AppSpacing.sm),
-                          Wrap(
-                            spacing: AppSpacing.sm,
-                            runSpacing: AppSpacing.xs,
-                            children: [
-                              _InfoTag(
-                                icon: Icons.currency_rupee_rounded,
-                                label:
-                                    'Rate ${Formatters.currency(preview.rate)}',
-                                color: AppColors.primaryBlue,
-                                bgColor: AppColors.skyTint,
-                              ),
-                              if (preview.checkStock)
-                                _InfoTag(
-                                  icon: Icons.inventory_rounded,
-                                  label: 'Stock: ${preview.currentStock}',
-                                  color: preview.currentStock > 0
-                                      ? AppColors.activeGreen
-                                      : AppColors.danger,
-                                  bgColor: preview.currentStock > 0
-                                      ? AppColors.activeGreenBg
-                                      : AppColors.dangerBg,
-                                ),
-                              if (preview.pendingOrderQty > 0)
-                                _InfoTag(
-                                  icon: Icons.shopping_bag_outlined,
-                                  label:
-                                      'Pending order: ${preview.pendingOrderQty.toInt()}',
-                                  color: AppColors.warning,
-                                  bgColor: AppColors.warningBg,
-                                ),
-                            ],
-                          ),
-                        ],
-                        const SizedBox(height: AppSpacing.md),
-                        _StepperRow(
-                          icon: Icons.local_drink_outlined,
-                          label: l10n.tr('sold', defaultValue: 'Sold'),
-                          controller: _soldController,
-                          onMinus: () => _stepSold(-1),
-                          onPlus: () => _stepSold(1),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                        if (isReturnable) ...[
-                          const SizedBox(height: AppSpacing.md),
-                          _StepperRow(
-                            icon: Icons.recycling_rounded,
-                            label: l10n.tr('empty', defaultValue: 'Empty'),
-                            controller: _emptyController,
-                            onMinus: () => _stepEmpty(-1),
-                            onPlus: () => _stepEmpty(1),
-                            onChanged: (_) => setState(() {}),
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.md,
-                              vertical: AppSpacing.sm + 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.background,
-                              borderRadius:
-                                  BorderRadius.circular(AppSpacing.radiusPill),
-                              border: Border.all(color: AppColors.border),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.balance_rounded,
-                                  color: AppColors.primaryBlue,
-                                  size: 20,
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                Expanded(
-                                  child: Text(
-                                    l10n.tr('balance', defaultValue: 'Balance'),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.slate,
-                                    ),
-                                  ),
-                                ),
-                                if (preview != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      right: AppSpacing.sm,
-                                    ),
-                                    child: Text(
-                                      'Prev: ${preview.previousBottleBalance}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.mutedText,
-                                      ),
-                                    ),
-                                  ),
-                                Text(
-                                  '$projectedBalance',
-                                  style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.controlNavy,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: AppSpacing.sm),
-                        InkWell(
-                          onTap: () => setState(
-                            () => _shareOnWhatsApp = !_shareOnWhatsApp,
-                          ),
-                          borderRadius:
-                              BorderRadius.circular(AppSpacing.radiusMd),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Checkbox(
-                                value: _shareOnWhatsApp,
-                                onChanged: (val) => setState(
-                                  () => _shareOnWhatsApp = val ?? true,
-                                ),
-                              ),
-                              Text(
-                                l10n.tr(
-                                  'share_on_whatsapp',
-                                  defaultValue: 'Share on WhatsApp',
-                                ),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.controlNavy,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              const Icon(
-                                Icons.chat_rounded,
-                                size: 18,
-                                color: AppColors.whatsappGreen,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: McPrimaryButton(
-                                label: _editingCardId != null
-                                    ? l10n.tr('update', defaultValue: 'Update')
-                                    : l10n.tr('submit', defaultValue: 'Submit'),
-                                isLoading: isSubmitting,
-                                onPressed: () => _submitEntry(preview),
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.md),
-                            Expanded(
-                              child: McSecondaryButton(
-                                label: l10n.tr('cancel', defaultValue: 'Cancel'),
-                                onPressed: () => _resetForm(),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
                     ),
                   ),
-                ),
-
-                const SizedBox(height: AppSpacing.lg),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Entries (${Formatters.displayDate(_selectedDate)})',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
+                  const SizedBox(width: AppSpacing.sm + 2),
+                  Expanded(
+                    child: Text(
+                      customer.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.controlNavy,
+                          ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                McSegmentedTabs(
-                  tabs: const ['All', 'Regular', 'Event'],
-                  selectedIndex: _customerTypeFilter,
-                  onChanged: (idx) =>
-                      setState(() => _customerTypeFilter = idx),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                dailyAsync.when(
-                  loading: () =>
-                      const McLoadingShimmer(itemCount: 3, itemHeight: 74),
-                  error: (err, _) => McErrorView(
-                    message: extractErrorMessage(err),
-                    onRetry: () => ref.invalidate(dailyCardsProvider),
                   ),
-                  data: (res) {
-                    final filtered = res.items.where((entry) {
-                      if (_customerTypeFilter == 0) return true;
-                      final isEvent =
-                          eventByCustomerId[entry.customerId] ?? false;
-                      return _customerTypeFilter == 2 ? isEvent : !isEvent;
-                    }).toList();
-
-                    if (filtered.isEmpty) {
-                      return const McEmptyState(
-                        title: 'No entries for this date',
-                        subtitle: 'Use the form above to record jar deliveries.',
-                        icon: Icons.edit_calendar_outlined,
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      context.push(
+                        '${RouteNames.customerCardsPath}?id=${customer.customerId}',
                       );
-                    }
-
-                    return Column(
-                      children: filtered.map((entry) {
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-                          child: ListTile(
-                            onTap: () => context.push(
-                              '${RouteNames.customerCardsPath}?id=${entry.customerId}&productId=${entry.productId}',
-                            ),
-                            leading: CircleAvatar(
-                              backgroundColor: AppColors.skyTint,
-                              child: Text(
-                                Formatters.initials(
-                                  entry.customerName.isEmpty
-                                      ? '#${entry.customerId}'
-                                      : entry.customerName,
-                                ),
-                                style: const TextStyle(
-                                  color: AppColors.primaryBlue,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                            title: Text(
-                              entry.customerName.isEmpty
-                                  ? 'Customer #${entry.customerId}'
-                                  : entry.customerName,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            subtitle: Text(
-                              '${entry.productName} • Sold: ${entry.purchaseCan.toInt()}'
-                              '${entry.returnable ? ' • Empty: ${entry.emptyCan} • Bal: ${entry.balanceCan}' : ''}'
-                              ' • ${Formatters.currency(entry.amount)}',
-                            ),
-                            trailing: (role == AppUserRole.vendor)
-                                ? Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      IconButton(
-                                        tooltip: 'Edit Entry',
-                                        icon: const Icon(
-                                          Icons.edit_outlined,
-                                          size: 20,
-                                          color: AppColors.primaryBlue,
-                                        ),
-                                        onPressed: () {
-                                          CustomerItem? matched;
-                                          for (final c in customers) {
-                                            if (c.customerId ==
-                                                entry.customerId) {
-                                              matched = c;
-                                              break;
-                                            }
-                                          }
-                                          setState(() {
-                                            _editingCardId = entry.cardId;
-                                            if (matched != null) {
-                                              _selectedCustomer = matched;
-                                            }
-                                            _soldController.text =
-                                                '${entry.purchaseCan.toInt()}';
-                                            _emptyController.text =
-                                                '${entry.emptyCan}';
-                                          });
-                                        },
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Delete Entry',
-                                        icon: const Icon(
-                                          Icons.delete_outline_rounded,
-                                          size: 20,
-                                          color: AppColors.danger,
-                                        ),
-                                        onPressed: () => _deleteEntry(entry),
-                                      ),
-                                    ],
-                                  )
-                                : const Icon(Icons.chevron_right_rounded),
-                          ),
-                        );
-                      }).toList(),
-                    );
-                  },
+                    },
+                    icon: const Icon(Icons.calendar_view_month_rounded, size: 16),
+                    label: const Text('Monthly Card'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              McDateField(
+                label: l10n.tr('date', defaultValue: 'Date'),
+                selectedDate: _selectedDate,
+                onDateSelected: (d) => setState(() => _selectedDate = d),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              McDropdownField<CustomerProductAssignment>(
+                hintText: l10n.tr(
+                  'select_product',
+                  defaultValue: 'Select Product',
+                ),
+                prefixIcon: Icons.inventory_2_outlined,
+                value: activeProduct,
+                items: customerProducts
+                    .map(
+                      (p) => DropdownMenuItem<CustomerProductAssignment>(
+                        value: p,
+                        child: Text(
+                          '${p.productName} (${Formatters.currency(p.rate)})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (p) => setState(() {
+                  _selectedProduct = p;
+                  _balanceEditedManually = false;
+                }),
+              ),
+              if (preview != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    _InfoTag(
+                      icon: Icons.currency_rupee_rounded,
+                      label: 'Rate ${Formatters.currency(preview.rate)}',
+                      color: AppColors.primaryBlue,
+                      bgColor: AppColors.skyTint,
+                    ),
+                    if (preview.checkStock)
+                      _InfoTag(
+                        icon: Icons.inventory_rounded,
+                        label: 'Stock: ${preview.currentStock}',
+                        color: preview.currentStock > 0
+                            ? AppColors.activeGreen
+                            : AppColors.danger,
+                        bgColor: preview.currentStock > 0
+                            ? AppColors.activeGreenBg
+                            : AppColors.dangerBg,
+                      ),
+                    if (preview.pendingOrderQty > 0)
+                      _InfoTag(
+                        icon: Icons.shopping_bag_outlined,
+                        label: 'Pending order: ${preview.pendingOrderQty.toInt()}',
+                        color: AppColors.warning,
+                        bgColor: AppColors.warningBg,
+                      ),
+                    if (isReturnable)
+                      _InfoTag(
+                        icon: Icons.history_rounded,
+                        label: 'Prev Bal: ${preview.previousBottleBalance}',
+                        color: AppColors.slate,
+                        bgColor: AppColors.background,
+                      ),
+                  ],
                 ),
               ],
-            ),
+              const SizedBox(height: AppSpacing.md),
+              _StepperRow(
+                icon: Icons.local_drink_outlined,
+                label: l10n.tr('sold', defaultValue: 'Sold'),
+                controller: _soldController,
+                onMinus: () => _stepSold(-1, preview),
+                onPlus: () => _stepSold(1, preview),
+                onChanged: (_) => setState(() => _syncAutoBalance(preview)),
+              ),
+              if (isReturnable) ...[
+                const SizedBox(height: AppSpacing.md),
+                _StepperRow(
+                  icon: Icons.recycling_rounded,
+                  label: l10n.tr('empty', defaultValue: 'Empty'),
+                  controller: _emptyController,
+                  onMinus: () => _stepEmpty(-1, preview),
+                  onPlus: () => _stepEmpty(1, preview),
+                  onChanged: (_) => setState(() => _syncAutoBalance(preview)),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _StepperRow(
+                  icon: Icons.balance_rounded,
+                  label: l10n.tr('balance', defaultValue: 'Balance'),
+                  controller: _balanceController,
+                  allowSigned: true,
+                  onMinus: () => _stepBalance(-1),
+                  onPlus: () => _stepBalance(1),
+                  onChanged: (_) => _balanceEditedManually = true,
+                ),
+              ],
+              const SizedBox(height: AppSpacing.sm),
+              InkWell(
+                onTap: () => setState(() => _shareOnWhatsApp = !_shareOnWhatsApp),
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Checkbox(
+                      value: _shareOnWhatsApp,
+                      onChanged: (val) =>
+                          setState(() => _shareOnWhatsApp = val ?? true),
+                    ),
+                    Text(
+                      l10n.tr(
+                        'share_on_whatsapp',
+                        defaultValue: 'Share on WhatsApp',
+                      ),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.controlNavy,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(
+                      Icons.chat_rounded,
+                      size: 18,
+                      color: AppColors.whatsappGreen,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: McPrimaryButton(
+                      label: l10n.tr('submit', defaultValue: 'Submit'),
+                      isLoading: isSubmitting,
+                      onPressed: () => _submit(activeProduct, preview),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: McSecondaryButton(
+                      label: l10n.tr('cancel', defaultValue: 'Cancel'),
+                      onPressed: () => Navigator.of(context).pop(false),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        McFabSummaryBar(
-          totalLabel: l10n.tr('total', defaultValue: 'Total'),
-          totalValue:
-              '${dailySummary.totalPurchaseCan.toInt()} • ${Formatters.currency(dailySummary.totalAmount)}',
-          balanceLabel: l10n.tr('empty', defaultValue: 'Empty'),
-          balanceValue: '${dailySummary.totalEmptyCan}',
-          onAddPressed: () => _resetForm(),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -765,6 +1185,7 @@ class _StepperRow extends StatelessWidget {
     required this.onMinus,
     required this.onPlus,
     required this.onChanged,
+    this.allowSigned = false,
   });
 
   final IconData icon;
@@ -773,6 +1194,7 @@ class _StepperRow extends StatelessWidget {
   final VoidCallback onMinus;
   final VoidCallback onPlus;
   final ValueChanged<String> onChanged;
+  final bool allowSigned;
 
   @override
   Widget build(BuildContext context) {
@@ -796,7 +1218,7 @@ class _StepperRow extends StatelessWidget {
           child: McTextField(
             hintText: '0',
             controller: controller,
-            keyboardType: TextInputType.number,
+            keyboardType: TextInputType.numberWithOptions(signed: allowSigned),
             onChanged: onChanged,
           ),
         ),

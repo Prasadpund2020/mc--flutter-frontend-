@@ -8,6 +8,7 @@ import '../../../core/localization/app_localizations.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
+import '../../cards/providers/card_providers.dart';
 import '../../settings/providers/settings_providers.dart';
 import '../data/models/product_models.dart';
 import '../providers/product_providers.dart';
@@ -126,12 +127,15 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                 final updated = await ref
                     .read(vendorSettingsControllerProvider.notifier)
                     .toggleStockSetting(val);
+                if (updated != null) {
+                  ref.invalidate(cardPreviewProvider);
+                }
                 if (context.mounted && updated != null) {
                   McToast.showInfo(
                     context,
                     updated
-                        ? 'Stock tracking enabled for orders'
-                        : 'Stock tracking disabled',
+                        ? 'Stock check enabled while adding entries'
+                        : 'Stock check disabled while adding entries',
                   );
                 }
               },
@@ -186,6 +190,53 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                   tabs: const ['Active', 'Suspended'],
                   selectedIndex: _tabIndex,
                   onChanged: (idx) => setState(() => _tabIndex = idx),
+                ),
+                const SizedBox(height: AppSpacing.xs + 2),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.xs + 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (stockSettingAsync.value ?? false)
+                        ? AppColors.activeGreenBg.withValues(alpha: 0.6)
+                        : AppColors.background,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                    border: Border.all(
+                      color: (stockSettingAsync.value ?? false)
+                          ? AppColors.activeGreen.withValues(alpha: 0.25)
+                          : AppColors.border,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        (stockSettingAsync.value ?? false)
+                            ? Icons.verified_outlined
+                            : Icons.info_outline_rounded,
+                        size: 15,
+                        color: (stockSettingAsync.value ?? false)
+                            ? AppColors.activeGreen
+                            : AppColors.mutedText,
+                      ),
+                      const SizedBox(width: AppSpacing.xs + 2),
+                      Expanded(
+                        child: Text(
+                          (stockSettingAsync.value ?? false)
+                              ? 'Stock check ON — entries deduct & validate stock'
+                              : 'Stock check OFF — entries ignore stock limits',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: (stockSettingAsync.value ?? false)
+                                ? AppColors.activeGreen
+                                : AppColors.mutedText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -243,20 +294,30 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                           '${RouteNames.productStockPath}?id=${product.id}&name=${Uri.encodeComponent(product.name)}',
                         ),
                         onAssignAll: () => _assignAll(product),
-                        onToggleStatus: () => product.isActive
-                            ? _confirmStatusChange(
-                                product,
-                                'suspend',
-                                'Suspend Product',
-                                'Suspend "${product.name}"? You can reactivate it later.',
-                              )
-                            : _confirmStatusChange(
-                                product,
-                                'active',
-                                'Activate Product',
-                                'Reactivate "${product.name}"?',
-                              ),
-                        onRemove: product.cantDelete
+                        onToggleStatus: () {
+                          if (product.isActive && result.active.length <= 1) {
+                            McToast.showInfo(
+                              context,
+                              'At least 1 active product is required.',
+                            );
+                            return;
+                          }
+                          product.isActive
+                              ? _confirmStatusChange(
+                                  product,
+                                  'suspend',
+                                  'Suspend Product',
+                                  'Suspend "${product.name}"? You can reactivate it later.',
+                                )
+                              : _confirmStatusChange(
+                                  product,
+                                  'active',
+                                  'Activate Product',
+                                  'Reactivate "${product.name}"?',
+                                );
+                        },
+                        onRemove: (product.cantDelete ||
+                                (product.isActive && result.active.length <= 1))
                             ? null
                             : () => _confirmStatusChange(
                                   product,
