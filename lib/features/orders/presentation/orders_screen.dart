@@ -564,7 +564,9 @@ class _OrderFormSheetState extends ConsumerState<_OrderFormSheet> {
   CustomerItem? _selectedCustomer;
   int? _selectedProductId;
   DateTime _selectedDate = DateTime.now();
+  TimeOfDay? _selectedTime;
   String _orderType = 'Regular';
+  String? _formError;
 
   @override
   void initState() {
@@ -574,12 +576,36 @@ class _OrderFormSheetState extends ConsumerState<_OrderFormSheet> {
       _qtyController.text = '${e.qty.toInt()}';
       _addressController.text = e.address;
       _deliveryTimeController.text = e.deliveryTime;
+      final parts = e.deliveryTime.split(':');
+      if (parts.length >= 2) {
+        final h = int.tryParse(parts[0]);
+        final m = int.tryParse(parts[1]);
+        if (h != null && m != null && h >= 0 && h < 24 && m >= 0 && m < 60) {
+          _selectedTime = TimeOfDay(hour: h, minute: m);
+        }
+      }
       _selectedProductId = e.productId;
       _selectedDate = DateTime.tryParse(e.date) ?? DateTime.now();
       if (e.orderType.isNotEmpty) {
         _orderType = e.orderType;
       }
     }
+  }
+
+  Future<void> _pickDeliveryTime() async {
+    final initial = _selectedTime ?? TimeOfDay.now();
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: initial,
+    );
+    if (picked == null || !mounted) return;
+    final hh = picked.hour.toString().padLeft(2, '0');
+    final mm = picked.minute.toString().padLeft(2, '0');
+    setState(() {
+      _selectedTime = picked;
+      _deliveryTimeController.text = '$hh:$mm';
+      _formError = null;
+    });
   }
 
   @override
@@ -591,19 +617,32 @@ class _OrderFormSheetState extends ConsumerState<_OrderFormSheet> {
   }
 
   Future<void> _submit() async {
+    setState(() => _formError = null);
+
     final role = ref.read(sessionProvider).role;
     final needsCustomer = role != AppUserRole.customer && widget.existing == null;
     if (needsCustomer && _selectedCustomer == null) {
-      McToast.showError(context, 'Please select a customer');
+      setState(() => _formError = 'Please select a customer');
       return;
     }
     if (_selectedProductId == null) {
-      McToast.showError(context, 'Please select a product');
+      setState(() => _formError = 'Please select a product');
       return;
     }
     final qty = num.tryParse(_qtyController.text.trim()) ?? 0;
     if (qty <= 0) {
-      McToast.showError(context, 'Enter valid jar quantity');
+      setState(() => _formError = 'Enter valid jar quantity');
+      return;
+    }
+    final deliveryTime = _deliveryTimeController.text.trim();
+    if (deliveryTime.isEmpty ||
+        !RegExp(r'^\d{2}:\d{2}(:\d{2})?$').hasMatch(deliveryTime)) {
+      setState(() => _formError = 'Please select delivery time');
+      return;
+    }
+    final address = _addressController.text.trim();
+    if (address.isEmpty) {
+      setState(() => _formError = 'Please enter delivery address');
       return;
     }
 
@@ -616,8 +655,8 @@ class _OrderFormSheetState extends ConsumerState<_OrderFormSheet> {
         productId: _selectedProductId,
         date: Formatters.isoDate(_selectedDate),
         qty: qty,
-        address: _addressController.text.trim(),
-        deliveryTime: _deliveryTimeController.text.trim(),
+        address: address,
+        deliveryTime: deliveryTime,
         orderType: _orderType,
       );
     } else {
@@ -626,8 +665,8 @@ class _OrderFormSheetState extends ConsumerState<_OrderFormSheet> {
         productId: _selectedProductId!,
         date: Formatters.isoDate(_selectedDate),
         qty: qty,
-        address: _addressController.text.trim(),
-        deliveryTime: _deliveryTimeController.text.trim(),
+        address: address,
+        deliveryTime: deliveryTime,
         orderType: _orderType,
       );
     }
@@ -640,12 +679,11 @@ class _OrderFormSheetState extends ConsumerState<_OrderFormSheet> {
       );
       Navigator.pop(context);
     } else {
-      McToast.showError(
-        context,
-        extractErrorMessage(
+      setState(() {
+        _formError = extractErrorMessage(
           ref.read(orderControllerProvider).error ?? 'Order action failed',
-        ),
-      );
+        );
+      });
     }
   }
 
@@ -668,6 +706,20 @@ class _OrderFormSheetState extends ConsumerState<_OrderFormSheet> {
         ? (ref.watch(customerProductsProvider(custIdForProducts)).value ??
             const <CustomerProductAssignment>[])
         : const <CustomerProductAssignment>[];
+
+    if (role == AppUserRole.customer &&
+        _selectedProductId == null &&
+        custProducts.isNotEmpty) {
+      final preferred = custProducts.firstWhere(
+        (p) => p.defaultProduct,
+        orElse: () => custProducts.first,
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selectedProductId == null) {
+          setState(() => _selectedProductId = preferred.productId);
+        }
+      });
+    }
 
     final isSaving = ref.watch(orderControllerProvider).isLoading;
 
@@ -779,19 +831,43 @@ class _OrderFormSheetState extends ConsumerState<_OrderFormSheet> {
             ),
             const SizedBox(height: AppSpacing.md),
             McTextField(
-              labelText: 'Delivery Time (optional)',
-              hintText: 'e.g., Morning 8-10 AM',
+              labelText: 'Delivery Time',
+              hintText: 'Tap to select time (HH:MM)',
               prefixIcon: Icons.access_time_rounded,
               controller: _deliveryTimeController,
+              readOnly: true,
+              onTap: _pickDeliveryTime,
             ),
             const SizedBox(height: AppSpacing.md),
             McTextField(
               labelText: 'Delivery Address',
-              hintText: 'Enter delivery address',
+              hintText: 'Enter delivery address / place',
               prefixIcon: Icons.location_on_outlined,
               controller: _addressController,
               maxLines: 2,
             ),
+            if (_formError != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                  border: Border.all(
+                    color: AppColors.danger.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Text(
+                  _formError!,
+                  style: const TextStyle(
+                    color: AppColors.danger,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.lg),
             McPrimaryButton(
               label: widget.existing != null ? 'Update Order' : 'Place Order',

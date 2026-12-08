@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/router/session_notifier.dart';
+import '../../../core/storage/local_prefs_service.dart';
 import '../data/models/notification_models.dart';
 import '../data/repositories/notification_repository.dart';
 
@@ -8,6 +10,53 @@ final notificationsListProvider =
         type: type,
       );
 });
+
+class _NotifSeenVersionNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final _notifSeenVersionProvider =
+    NotifierProvider<_NotifSeenVersionNotifier, int>(
+  _NotifSeenVersionNotifier.new,
+);
+
+String notificationScopeKey(SessionState session) {
+  final userId = session.user?.customerId ??
+      session.user?.driverId ??
+      session.user?.vendorId ??
+      session.user?.id ??
+      'anon';
+  return '${session.role.name}_$userId';
+}
+
+final unreadNotificationCountProvider = Provider<int>((ref) {
+  ref.watch(_notifSeenVersionProvider);
+  final session = ref.watch(sessionProvider);
+  if (!session.isAuthenticated) return 0;
+
+  final items = ref.watch(notificationsListProvider(null)).value?.items;
+  if (items == null || items.isEmpty) return 0;
+
+  final seenId =
+      ref.watch(localPrefsProvider).getLastSeenNotificationId(
+            notificationScopeKey(session),
+          );
+  return items.where((item) => item.id > seenId).length;
+});
+
+Future<void> markNotificationsSeen(WidgetRef ref, int latestId) async {
+  if (latestId <= 0) return;
+  final session = ref.read(sessionProvider);
+  final scopeKey = notificationScopeKey(session);
+  final prefs = ref.read(localPrefsProvider);
+  if (latestId > prefs.getLastSeenNotificationId(scopeKey)) {
+    await prefs.setLastSeenNotificationId(scopeKey, latestId);
+    ref.read(_notifSeenVersionProvider.notifier).bump();
+  }
+}
 
 final messagingStatusProvider = FutureProvider<MessagingStatus>((ref) {
   return ref.watch(notificationRepositoryProvider).getMessagingStatus();

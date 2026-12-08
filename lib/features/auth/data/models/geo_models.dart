@@ -23,8 +23,28 @@ class CountryItem {
       sortname: (json['sortname'] as String?) ?? '',
       phonecode: (json['phonecode'] as num?)?.toInt() ?? 91,
       currency: (json['currency'] as String?) ?? 'INR',
-      phoneLength: (json['phoneLength'] as num?)?.toInt() ?? 10,
+      phoneLength: _parsePhoneLength(json['phoneLength']),
     );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'sortname': sortname,
+        'phonecode': phonecode,
+        'currency': currency,
+        'phoneLength': phoneLength,
+      };
+
+  static int _parsePhoneLength(Object? raw) {
+    if (raw is num) return raw.toInt();
+    if (raw is String) {
+      final matches = RegExp(r'\d+').allMatches(raw).toList();
+      if (matches.isNotEmpty) {
+        return int.tryParse(matches.last.group(0)!) ?? 10;
+      }
+    }
+    return 10;
   }
 
   @override

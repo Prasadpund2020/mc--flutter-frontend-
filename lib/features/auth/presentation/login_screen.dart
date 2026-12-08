@@ -140,30 +140,42 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         child: Column(
           children: [
             Stack(
+              clipBehavior: Clip.none,
               children: [
                 McWaveHeroHeader(
                   title: l10n.tr('monthly_cards_000', defaultValue: AppConstants.appName),
                 ),
                 Positioned(
-                  top: MediaQuery.paddingOf(context).top + AppSpacing.sm,
-                  right: AppSpacing.md,
-                  child: ActionChip(
-                    avatar: const Icon(
-                      Icons.translate_rounded,
-                      size: 16,
-                      color: AppColors.primaryBlue,
-                    ),
-                    label: Text(
-                      l10n.languageCode.toUpperCase(),
-                      style: const TextStyle(
-                        color: AppColors.controlNavy,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
+                  top: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.only(
+                        top: AppSpacing.sm,
+                        right: AppSpacing.lg,
+                      ),
+                      child: ActionChip(
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        avatar: const Icon(
+                          Icons.translate_rounded,
+                          size: 16,
+                          color: AppColors.primaryBlue,
+                        ),
+                        label: Text(
+                          l10n.languageCode.toUpperCase(),
+                          style: const TextStyle(
+                            color: AppColors.controlNavy,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                        backgroundColor:
+                            AppColors.surface.withValues(alpha: 0.94),
+                        side: BorderSide.none,
+                        onPressed: () => LanguagePickerSheet.show(context),
                       ),
                     ),
-                    backgroundColor: AppColors.surface.withValues(alpha: 0.94),
-                    side: BorderSide.none,
-                    onPressed: () => LanguagePickerSheet.show(context),
                   ),
                 ),
               ],

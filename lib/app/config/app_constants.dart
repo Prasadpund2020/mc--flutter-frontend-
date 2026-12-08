@@ -13,6 +13,9 @@ class AppConstants {
   static const String refreshTokenKey = 'mc_refresh_token';
   static const String rememberMeKey = 'mc_remember_me';
   static const String languageCodeKey = 'mc_language_code';
+  static const String installDeviceIdKey = 'mc_install_device_id';
+  static const String installTrackedKey = 'mc_install_tracked';
+  static const String installLinkedSignatureKey = 'mc_install_linked_signature';
 
   static const int defaultPageSize = 20;
 }

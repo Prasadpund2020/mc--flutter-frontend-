@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../core/services/install_telemetry_service.dart';
 import '../../features/auth/providers/auth_providers.dart';
 import 'config/app_constants.dart';
 import 'router/app_router.dart';
@@ -22,10 +23,15 @@ class _MonthlyCardsAppState extends ConsumerState<MonthlyCardsApp> {
     super.initState();
     Future.microtask(() async {
       await ref.read(sessionProvider.notifier).hydrate();
-      if (ref.read(sessionProvider).isAuthenticated) {
+      final session = ref.read(sessionProvider);
+      final telemetry = ref.read(installTelemetryServiceProvider);
+      if (session.isAuthenticated) {
+        await telemetry.linkSessionIfNeeded(session);
         await ref
             .read(authControllerProvider.notifier)
             .refreshVendorUsageSilently();
+      } else {
+        await telemetry.trackFirstOpenIfNeeded();
       }
     });
   }

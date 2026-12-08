@@ -1,5 +1,11 @@
 import '../../../../app/router/session_notifier.dart';
 
+int? _parseInt(dynamic value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
+}
+
 /// Authenticated user profile returned by `/auth/*/login`, `/auth/vendor/register`, and `/auth/me`.
 class AuthUser {
   const AuthUser({
@@ -44,12 +50,12 @@ class AuthUser {
           ? (json['name'] as String).trim()
           : 'Monthly Cards',
       id: json['id']?.toString(),
-      vendorId: (json['vendorId'] as num?)?.toInt(),
-      driverId: (json['driverId'] as num?)?.toInt(),
-      customerId: (json['customerId'] as num?)?.toInt(),
+      vendorId: _parseInt(json['vendorId']),
+      driverId: _parseInt(json['driverId']),
+      customerId: _parseInt(json['customerId']),
       email: json['email'] as String?,
-      contact: json['contact'] as String?,
-      contactCode: (json['contactCode'] as num?)?.toInt(),
+      contact: json['contact']?.toString(),
+      contactCode: _parseInt(json['contactCode']),
       logo: json['logo'] as String?,
       subscriptionType: json['subscriptionType'] as String?,
       endDate: json['endDate'] as String?,
@@ -107,7 +113,7 @@ class CustomerPinStatus {
   factory CustomerPinStatus.fromJson(Map<String, dynamic> json) {
     return CustomerPinStatus(
       hasPin: json['hasPin'] == true,
-      customerId: (json['customerId'] as num?)?.toInt() ?? 0,
+      customerId: _parseInt(json['customerId']) ?? 0,
       contact: (json['contact'] as String?) ?? '',
     );
   }
@@ -133,7 +139,7 @@ class OtpRequestResult {
       channel: (json['channel'] as String?) ?? 'email',
       maskedTarget: (json['maskedTarget'] as String?) ?? '',
       challengeToken: (json['challengeToken'] as String?) ?? '',
-      expiresInSeconds: (json['expiresInSeconds'] as num?)?.toInt() ?? 600,
+      expiresInSeconds: _parseInt(json['expiresInSeconds']) ?? 600,
     );
   }
 }
@@ -177,10 +183,10 @@ class VendorUsageSummary {
       isFree: plan['isFree'] != false,
       isExpired: plan['isExpired'] == true,
       isPaidActive: plan['isPaidActive'] == true,
-      daysRemaining: (plan['daysRemaining'] as num?)?.toInt() ?? 0,
-      totalCustomersUsed: (customers['used'] as num?)?.toInt() ?? 0,
-      driversUsed: (drivers['used'] as num?)?.toInt() ?? 0,
-      routesUsed: (routes['used'] as num?)?.toInt() ?? 0,
+      daysRemaining: _parseInt(plan['daysRemaining']) ?? 0,
+      totalCustomersUsed: _parseInt(customers['used']) ?? 0,
+      driversUsed: _parseInt(drivers['used']) ?? 0,
+      routesUsed: _parseInt(routes['used']) ?? 0,
     );
   }
 }

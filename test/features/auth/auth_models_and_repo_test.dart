@@ -42,6 +42,23 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Auth & Geo Models', () {
+    test('parses customer AuthUser when contactCode is returned as String', () {
+      final user = AuthUser.fromJson({
+        'role': 'customer',
+        'customerId': 12,
+        'vendorId': 5,
+        'name': 'Test Customer',
+        'contact': '9876543210',
+        'contactCode': '91',
+        'email': 'cust@example.com',
+      });
+
+      expect(user.role, AppUserRole.customer);
+      expect(user.customerId, 12);
+      expect(user.vendorId, 5);
+      expect(user.contactCode, 91);
+    });
+
     test('parses VendorUsageSummary and Pro/Expired flags', () {
       final usage = VendorUsageSummary.fromJson({
         'plan': {
@@ -65,6 +82,29 @@ void main() {
       expect(usage.totalCustomersUsed, 42);
       expect(usage.driversUsed, 2);
       expect(usage.routesUsed, 3);
+    });
+
+    test('parses CountryItem when phoneLength is a String range or num', () {
+      final rangeCountry = CountryItem.fromJson({
+        'id': 1,
+        'sortname': 'AF',
+        'name': 'Afghanistan',
+        'phonecode': 93,
+        'currency': '؋',
+        'phoneLength': '9 to 9',
+      });
+      final numCountry = CountryItem.fromJson({
+        'id': 101,
+        'sortname': 'IN',
+        'name': 'India',
+        'phonecode': 91,
+        'currency': '₹',
+        'phoneLength': 10,
+      });
+
+      expect(rangeCountry.phoneLength, 9);
+      expect(rangeCountry.name, 'Afghanistan');
+      expect(numCountry.phoneLength, 10);
     });
 
     test('parses SubscriptionPlan string/numeric fields', () {

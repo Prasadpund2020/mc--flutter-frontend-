@@ -238,37 +238,40 @@ class _CustomerMonthlyCardScreenState
       });
     }
 
-    final monthlyAsync = ref.watch(
-      customerMonthlyCardProvider(
-        MonthlyCardQuery(
-          customerId: widget.customerId,
-          productId: _selectedProductId,
-          year: _year,
-          month: _month,
-        ),
-      ),
-    );
+    final selectedProductId = _selectedProductId;
+    final monthlyAsync = (_modeIndex == 0 && selectedProductId != null)
+        ? ref.watch(
+            customerMonthlyCardProvider(
+              MonthlyCardQuery(
+                customerId: widget.customerId,
+                productId: selectedProductId,
+                year: _year,
+                month: _month,
+              ),
+            ),
+          )
+        : null;
 
     final summaryPeriod = _modeIndex == 2 ? 'yearly' : 'monthly';
-    final periodSummaryAsync = _modeIndex == 0
-        ? null
-        : ref.watch(
+    final periodSummaryAsync = (_modeIndex != 0 && selectedProductId != null)
+        ? ref.watch(
             customerCardSummaryProvider(
               CardSummaryQuery(
                 customerId: widget.customerId,
-                productId: _selectedProductId,
+                productId: selectedProductId,
                 period: summaryPeriod,
                 year: _modeIndex == 1 ? _year : null,
               ),
             ),
-          );
+          )
+        : null;
 
-    final monthlyData = monthlyAsync.value;
+    final monthlyData = monthlyAsync?.value;
     final totals = _modeIndex == 0
         ? (monthlyData?.totals ?? const MonthlyCardTotals())
         : (periodSummaryAsync?.value?.totals ?? const MonthlyCardTotals());
     final activeProductId =
-        _selectedProductId ?? monthlyData?.product.id ?? 0;
+        selectedProductId ?? monthlyData?.product.id ?? 0;
     final returnable = monthlyData?.product.returnable ?? true;
 
     final monthLabel =
@@ -351,8 +354,25 @@ class _CustomerMonthlyCardScreenState
           ),
         ),
         Expanded(
-          child: _modeIndex == 0
-              ? monthlyAsync.when(
+          child: selectedProductId == null
+              ? productsAsync.when(
+                  loading: () =>
+                      const McLoadingShimmer(itemCount: 5, itemHeight: 72),
+                  error: (err, _) => McErrorView(
+                    message: extractErrorMessage(err),
+                    onRetry: () => ref.invalidate(
+                      customerProductsProvider(widget.customerId),
+                    ),
+                  ),
+                  data: (_) => const McEmptyState(
+                    title: 'No Products Assigned',
+                    subtitle:
+                        'Ask your vendor to assign a product to view your card.',
+                    icon: Icons.water_drop_outlined,
+                  ),
+                )
+              : (_modeIndex == 0
+                  ? monthlyAsync!.when(
                   loading: () =>
                       const McLoadingShimmer(itemCount: 5, itemHeight: 72),
                   error: (err, _) => McErrorView(
@@ -523,7 +543,7 @@ class _CustomerMonthlyCardScreenState
                       },
                     );
                   },
-                ),
+                )),
         ),
         McFabSummaryBar(
           totalLabel: 'Sold / Amt',

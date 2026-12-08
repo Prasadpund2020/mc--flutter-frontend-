@@ -11,6 +11,7 @@ import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
 import '../../features/assets_tracking/presentation/assets_tracking_screen.dart';
 import '../../features/auth/providers/auth_providers.dart';
+import '../../features/notifications/providers/notification_providers.dart';
 import '../../features/billing/presentation/invoices_screen.dart';
 import '../../features/billing/presentation/statements_screen.dart';
 import '../../features/cards/presentation/customer_monthly_card_screen.dart';
@@ -72,7 +73,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       if (session.isAuthenticated &&
           (location == RouteNames.loginPath ||
               location == RouteNames.registerPath)) {
-        return RouteNames.customersPath;
+        return session.role == AppUserRole.customer
+            ? RouteNames.dailyEntriesPath
+            : RouteNames.customersPath;
+      }
+      if (session.isAuthenticated &&
+          session.role == AppUserRole.customer &&
+          location == RouteNames.customersPath) {
+        return RouteNames.dailyEntriesPath;
       }
       return null;
     },
@@ -339,10 +347,14 @@ class _MainAppShellState extends ConsumerState<_MainAppShell> {
   @override
   Widget build(BuildContext context) {
     final l10n = ref.watch(l10nProvider);
+    final role = ref.watch(sessionProvider).role;
+    final unreadCount = ref.watch(unreadNotificationCountProvider);
     final navigationShell = widget.navigationShell;
 
     final tabTitles = [
-      l10n.tr('customers_002', defaultValue: 'Customers'),
+      role == AppUserRole.customer
+          ? l10n.tr('dashboard', defaultValue: 'Dashboard')
+          : l10n.tr('customers_002', defaultValue: 'Customers'),
       l10n.tr('cards_001', defaultValue: 'Daily Entries'),
       l10n.tr('reports_010', defaultValue: 'Reports'),
       l10n.tr('setting', defaultValue: 'Settings'),
@@ -358,11 +370,18 @@ class _MainAppShellState extends ConsumerState<_MainAppShell> {
       actions: [
         IconButton(
           tooltip: l10n.tr('notification_208', defaultValue: 'Notifications'),
-          icon: const Icon(
-            Icons.notifications_none_rounded,
-            color: AppColors.surface,
+          icon: Badge.count(
+            count: unreadCount,
+            isLabelVisible: unreadCount > 0,
+            child: const Icon(
+              Icons.notifications_none_rounded,
+              color: AppColors.surface,
+            ),
           ),
-          onPressed: () => context.push(RouteNames.notificationsPath),
+          onPressed: () {
+            ref.invalidate(notificationsListProvider(null));
+            context.push(RouteNames.notificationsPath);
+          },
         ),
         IconButton(
           tooltip: l10n.tr('change_language', defaultValue: 'Change Language'),
@@ -386,10 +405,17 @@ class _MainAppShellState extends ConsumerState<_MainAppShell> {
       body: navigationShell,
       bottomWidget: McBottomNav(
         currentIndex: navigationShell.currentIndex,
-        onTap: (index) => navigationShell.goBranch(
-          index,
-          initialLocation: index == navigationShell.currentIndex,
-        ),
+        firstTabLabel: role == AppUserRole.customer ? 'Dashboard' : 'Customers',
+        onTap: (index) {
+          if (index == 0 && role == AppUserRole.customer) {
+            context.go(RouteNames.dashboardPath);
+            return;
+          }
+          navigationShell.goBranch(
+            index,
+            initialLocation: index == navigationShell.currentIndex,
+          );
+        },
       ),
     );
   }

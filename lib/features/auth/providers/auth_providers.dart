@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/router/session_notifier.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/services/install_telemetry_service.dart';
 import '../data/models/auth_models.dart';
 import '../data/models/geo_models.dart';
 import '../data/repositories/auth_repository.dart';
@@ -33,6 +34,19 @@ class AuthController extends Notifier<AsyncValue<void>> {
 
   AuthRepository get _repo => ref.read(authRepositoryProvider);
 
+  Future<void> _establishAndLinkSession({
+    required AuthSessionResult session,
+    required bool rememberMe,
+  }) async {
+    await ref.read(sessionProvider.notifier).establishSession(
+          session: session,
+          rememberMe: rememberMe,
+        );
+    await ref
+        .read(installTelemetryServiceProvider)
+        .linkSessionIfNeeded(ref.read(sessionProvider));
+  }
+
   Future<bool> loginVendor({
     required String identifier,
     required String password,
@@ -43,10 +57,7 @@ class AuthController extends Notifier<AsyncValue<void>> {
         identifier: identifier,
         password: password,
       );
-      await ref.read(sessionProvider.notifier).establishSession(
-            session: session,
-            rememberMe: rememberMe,
-          );
+      await _establishAndLinkSession(session: session, rememberMe: rememberMe);
       await refreshVendorUsageSilently();
     });
   }
@@ -61,10 +72,7 @@ class AuthController extends Notifier<AsyncValue<void>> {
         contact: contact,
         password: password,
       );
-      await ref.read(sessionProvider.notifier).establishSession(
-            session: session,
-            rememberMe: rememberMe,
-          );
+      await _establishAndLinkSession(session: session, rememberMe: rememberMe);
       await refreshVendorUsageSilently();
     });
   }
@@ -91,10 +99,7 @@ class AuthController extends Notifier<AsyncValue<void>> {
         contact: contact,
         password: password,
       );
-      await ref.read(sessionProvider.notifier).establishSession(
-            session: session,
-            rememberMe: rememberMe,
-          );
+      await _establishAndLinkSession(session: session, rememberMe: rememberMe);
     });
   }
 
@@ -105,10 +110,7 @@ class AuthController extends Notifier<AsyncValue<void>> {
   }) async {
     return _run(() async {
       final session = await _repo.setupCustomerPin(contact: contact, pin: pin);
-      await ref.read(sessionProvider.notifier).establishSession(
-            session: session,
-            rememberMe: rememberMe,
-          );
+      await _establishAndLinkSession(session: session, rememberMe: rememberMe);
     });
   }
 
@@ -141,10 +143,7 @@ class AuthController extends Notifier<AsyncValue<void>> {
         subscriptionType: subscriptionType,
         refNo: refNo,
       );
-      await ref.read(sessionProvider.notifier).establishSession(
-            session: session,
-            rememberMe: true,
-          );
+      await _establishAndLinkSession(session: session, rememberMe: true);
       await refreshVendorUsageSilently();
     });
   }

@@ -257,11 +257,23 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               );
             },
             loading: () => const LinearProgressIndicator(),
-            error: (_, _) => McDropdownField<CountryItem>(
-              hintText: 'Select Country (unavailable offline)',
-              prefixIcon: Icons.public_rounded,
-              items: const [],
-              onChanged: null,
+            error: (_, _) => InkWell(
+              onTap: () => ref.invalidate(countriesProvider),
+              borderRadius: BorderRadius.circular(12),
+              child: InputDecorator(
+                decoration: InputDecoration(
+                  hintText: 'Could not load countries. Tap to retry',
+                  prefixIcon: const Icon(Icons.public_rounded),
+                  suffixIcon: const Icon(Icons.refresh_rounded),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: Text(
+                  'Could not load countries. Tap to retry',
+                  style: textTheme.bodyMedium,
+                ),
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.md),

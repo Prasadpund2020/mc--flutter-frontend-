@@ -133,6 +133,18 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   Widget build(BuildContext context) {
     final role = ref.watch(sessionProvider).role;
     final listAsync = ref.watch(notificationsListProvider(_typeFilter));
+    final loadedItems = listAsync.value?.items;
+    if (loadedItems != null && loadedItems.isNotEmpty) {
+      final maxId = loadedItems.fold<int>(
+        0,
+        (best, item) => item.id > best ? item.id : best,
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          markNotificationsSeen(ref, maxId);
+        }
+      });
+    }
     final q = _searchController.text.trim().toLowerCase();
 
     return McScaffold(

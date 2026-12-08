@@ -35,9 +35,13 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   final _branchCtrl = TextEditingController();
 
   bool _hydrated = false;
+  bool _loadGeoPickers = false;
   int? _countryId;
   int? _stateId;
   int? _cityId;
+  String? _countryName;
+  String? _stateName;
+  String? _cityName;
 
   @override
   void dispose() {
@@ -73,6 +77,58 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _countryId = profile.countryId;
     _stateId = profile.stateId;
     _cityId = profile.cityId;
+    _countryName = profile.countryName;
+    _stateName = profile.stateName;
+    _cityName = profile.cityName;
+  }
+
+  Widget _buildGeoDisplayField({
+    required String label,
+    required String? displayValue,
+    required IconData prefixIcon,
+    bool isLoading = false,
+    VoidCallback? onTap,
+  }) {
+    final hasValue = displayValue != null && displayValue.trim().isNotEmpty;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          prefixIcon: Icon(prefixIcon, size: 20, color: AppColors.primaryBlue),
+          suffixIcon: isLoading
+              ? const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: AppColors.mutedText,
+                ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: 14,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+          ),
+        ),
+        child: Text(
+          hasValue ? displayValue.trim() : label,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: hasValue
+                    ? Theme.of(context).colorScheme.onSurface
+                    : AppColors.mutedText,
+                fontWeight: hasValue ? FontWeight.w500 : FontWeight.w400,
+              ),
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
   }
 
   String? _resolveLogoUrl(String? logo) {
@@ -216,7 +272,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final l10n = ref.watch(l10nProvider);
     final profileAsync = ref.watch(vendorProfileProvider);
     final actionState = ref.watch(vendorSettingsControllerProvider);
-    final countriesAsync = ref.watch(countriesProvider);
+    final countriesAsync =
+        _loadGeoPickers ? ref.watch(countriesProvider) : null;
 
     return McScaffold(
       title: l10n.tr('edit_profile_021', defaultValue: 'Edit Profile'),
@@ -230,10 +287,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         data: (profile) {
           _hydrateFromProfile(profile);
           final logoUrl = _resolveLogoUrl(profile.logo);
-          final statesAsync = _countryId != null
+          final statesAsync = (_loadGeoPickers && _countryId != null && _countryId! > 0)
               ? ref.watch(statesByCountryProvider(_countryId!))
               : null;
-          final citiesAsync = _stateId != null
+          final citiesAsync = (_loadGeoPickers && _stateId != null && _stateId! > 0)
               ? ref.watch(citiesByStateProvider(_stateId!))
               : null;
 
@@ -324,76 +381,147 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                             ),
                           ),
                           const SizedBox(height: AppSpacing.md),
-                          countriesAsync.when(
-                            data: (countries) {
-                              final currentCountry = countries
-                                  .where((c) => c.id == _countryId)
-                                  .firstOrNull;
-                              return McDropdownField<CountryItem>(
-                                hintText: 'Select Country',
-                                prefixIcon: Icons.public_rounded,
-                                value: currentCountry,
-                                items: countries
-                                    .map((c) => DropdownMenuItem(
-                                        value: c, child: Text(c.name)))
-                                    .toList(),
-                                onChanged: (c) => setState(() {
-                                  _countryId = c?.id;
-                                  _stateId = null;
-                                  _cityId = null;
-                                }),
-                              );
-                            },
-                            loading: () => const LinearProgressIndicator(),
-                            error: (_, _) => const SizedBox.shrink(),
-                          ),
-                          if (statesAsync != null) ...[
-                            const SizedBox(height: AppSpacing.md),
-                            statesAsync.when(
-                              data: (states) {
-                                final current = states
-                                    .where((s) => s.id == _stateId)
-                                    .firstOrNull;
-                                return McDropdownField<StateItem>(
-                                  hintText: 'Select State',
-                                  prefixIcon: Icons.location_on_outlined,
-                                  value: current,
-                                  items: states
-                                      .map((s) => DropdownMenuItem(
-                                          value: s, child: Text(s.name)))
-                                      .toList(),
-                                  onChanged: (s) => setState(() {
-                                    _stateId = s?.id;
-                                    _cityId = null;
-                                  }),
-                                );
-                              },
-                              loading: () => const LinearProgressIndicator(),
-                              error: (_, _) => const SizedBox.shrink(),
+                          if (!_loadGeoPickers) ...[
+                            _buildGeoDisplayField(
+                              label: 'Select Country',
+                              displayValue: _countryName,
+                              prefixIcon: Icons.public_rounded,
+                              onTap: () =>
+                                  setState(() => _loadGeoPickers = true),
                             ),
-                          ],
-                          if (citiesAsync != null) ...[
-                            const SizedBox(height: AppSpacing.md),
-                            citiesAsync.when(
-                              data: (cities) {
-                                final current = cities
-                                    .where((c) => c.id == _cityId)
+                            if (_countryId != null && _countryId! > 0) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              _buildGeoDisplayField(
+                                label: 'Select State',
+                                displayValue: _stateName,
+                                prefixIcon: Icons.location_on_outlined,
+                                onTap: () =>
+                                    setState(() => _loadGeoPickers = true),
+                              ),
+                            ],
+                            if (_stateId != null && _stateId! > 0) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              _buildGeoDisplayField(
+                                label: 'Select City',
+                                displayValue: _cityName,
+                                prefixIcon: Icons.location_city_outlined,
+                                onTap: () =>
+                                    setState(() => _loadGeoPickers = true),
+                              ),
+                            ],
+                          ] else ...[
+                            countriesAsync!.when(
+                              data: (countries) {
+                                final currentCountry = countries
+                                    .where((c) => c.id == _countryId)
                                     .firstOrNull;
-                                return McDropdownField<CityItem>(
-                                  hintText: 'Select City',
-                                  prefixIcon: Icons.location_city_outlined,
-                                  value: current,
-                                  items: cities
+                                return McDropdownField<CountryItem>(
+                                  hintText: 'Select Country',
+                                  prefixIcon: Icons.public_rounded,
+                                  value: currentCountry,
+                                  items: countries
                                       .map((c) => DropdownMenuItem(
                                           value: c, child: Text(c.name)))
                                       .toList(),
-                                  onChanged: (c) =>
-                                      setState(() => _cityId = c?.id),
+                                  onChanged: (c) => setState(() {
+                                    _countryId = c?.id;
+                                    _countryName = c?.name;
+                                    _stateId = null;
+                                    _stateName = null;
+                                    _cityId = null;
+                                    _cityName = null;
+                                  }),
                                 );
                               },
-                              loading: () => const LinearProgressIndicator(),
-                              error: (_, _) => const SizedBox.shrink(),
+                              loading: () => _buildGeoDisplayField(
+                                label: 'Select Country',
+                                displayValue: _countryName,
+                                prefixIcon: Icons.public_rounded,
+                                isLoading: true,
+                              ),
+                              error: (_, _) => _buildGeoDisplayField(
+                                label: 'Select Country',
+                                displayValue: _countryName,
+                                prefixIcon: Icons.public_rounded,
+                                onTap: () => ref.invalidate(countriesProvider),
+                              ),
                             ),
+                            if (statesAsync != null) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              statesAsync.when(
+                                data: (states) {
+                                  final current = states
+                                      .where((s) => s.id == _stateId)
+                                      .firstOrNull;
+                                  return McDropdownField<StateItem>(
+                                    hintText: 'Select State',
+                                    prefixIcon: Icons.location_on_outlined,
+                                    value: current,
+                                    items: states
+                                        .map((s) => DropdownMenuItem(
+                                            value: s, child: Text(s.name)))
+                                        .toList(),
+                                    onChanged: (s) => setState(() {
+                                      _stateId = s?.id;
+                                      _stateName = s?.name;
+                                      _cityId = null;
+                                      _cityName = null;
+                                    }),
+                                  );
+                                },
+                                loading: () => _buildGeoDisplayField(
+                                  label: 'Select State',
+                                  displayValue: _stateName,
+                                  prefixIcon: Icons.location_on_outlined,
+                                  isLoading: true,
+                                ),
+                                error: (_, _) => _buildGeoDisplayField(
+                                  label: 'Select State',
+                                  displayValue: _stateName,
+                                  prefixIcon: Icons.location_on_outlined,
+                                  onTap: () => ref.invalidate(
+                                    statesByCountryProvider(_countryId!),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (citiesAsync != null) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              citiesAsync.when(
+                                data: (cities) {
+                                  final current = cities
+                                      .where((c) => c.id == _cityId)
+                                      .firstOrNull;
+                                  return McDropdownField<CityItem>(
+                                    hintText: 'Select City',
+                                    prefixIcon: Icons.location_city_outlined,
+                                    value: current,
+                                    items: cities
+                                        .map((c) => DropdownMenuItem(
+                                            value: c, child: Text(c.name)))
+                                        .toList(),
+                                    onChanged: (c) => setState(() {
+                                      _cityId = c?.id;
+                                      _cityName = c?.name;
+                                    }),
+                                  );
+                                },
+                                loading: () => _buildGeoDisplayField(
+                                  label: 'Select City',
+                                  displayValue: _cityName,
+                                  prefixIcon: Icons.location_city_outlined,
+                                  isLoading: true,
+                                ),
+                                error: (_, _) => _buildGeoDisplayField(
+                                  label: 'Select City',
+                                  displayValue: _cityName,
+                                  prefixIcon: Icons.location_city_outlined,
+                                  onTap: () => ref.invalidate(
+                                    citiesByStateProvider(_stateId!),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                           const SizedBox(height: AppSpacing.md),
                           McPhoneField(
