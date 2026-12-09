@@ -65,6 +65,9 @@ class RouteNames {
   static const String driverPayouts = 'driver-payouts';
   static const String driverPayoutsPath = '/drivers/payouts';
 
+  static const String driverCollections = 'driver-collections';
+  static const String driverCollectionsPath = '/drivers/collections';
+
   static const String routes = 'routes';
   static const String routesPath = '/routes';
 

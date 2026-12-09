@@ -23,6 +23,7 @@ import '../../features/customers/presentation/customers_screen.dart';
 import '../../features/customers/presentation/inactive_customers_screen.dart';
 import '../../features/customers/presentation/qr_scanner_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
+import '../../features/drivers/presentation/driver_collections_screen.dart';
 import '../../features/drivers/presentation/driver_payouts_screen.dart';
 import '../../features/drivers/presentation/drivers_screen.dart';
 import '../../features/expenses/presentation/expenses_screen.dart';
@@ -227,6 +228,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final status = state.uri.queryParameters['status'] ?? 'all';
           return PaymentsScreen(initialStatus: status);
+        },
+      ),
+      GoRoute(
+        path: RouteNames.driverCollectionsPath,
+        name: RouteNames.driverCollections,
+        builder: (context, state) {
+          final driverId =
+              int.tryParse(state.uri.queryParameters['driverId'] ?? '');
+          return DriverCollectionsScreen(initialDriverId: driverId);
         },
       ),
       GoRoute(

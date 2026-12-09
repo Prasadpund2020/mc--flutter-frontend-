@@ -67,6 +67,7 @@ class ApiEndpoints {
   static const String drivers = '/drivers';
   static String driverById(int id) => '/drivers/$id';
   static String driverStatus(int id) => '/drivers/$id/status';
+  static const String allDriverCollections = '/drivers/collections';
   static String driverCollections(int id) => '/drivers/$id/collections';
   static const String markDriverCollections = '/drivers/collections/mark-collected';
   static const String driverPayoutsSummary = '/drivers/payouts/summary';

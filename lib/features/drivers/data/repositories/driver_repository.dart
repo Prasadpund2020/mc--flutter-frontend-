@@ -76,6 +76,24 @@ class DriverRepository {
   }
 
   Future<({List<DriverCollectionBucket> drivers, num grandTotal})>
+      getAllCollections({List<int>? driverIds}) async {
+    final res = await _client.get<Map<String, dynamic>>(
+      ApiEndpoints.allDriverCollections,
+      queryParameters: (driverIds != null && driverIds.isNotEmpty)
+          ? {'driverIds': driverIds.join(',')}
+          : null,
+      parser: (raw) => raw as Map<String, dynamic>,
+    );
+    final buckets = (res.data['drivers'] as List<dynamic>? ?? const [])
+        .map((e) => DriverCollectionBucket.fromJson(e as Map<String, dynamic>))
+        .toList();
+    return (
+      drivers: buckets,
+      grandTotal: (res.data['grandTotal'] as num?) ?? 0,
+    );
+  }
+
+  Future<({List<DriverCollectionBucket> drivers, num grandTotal})>
       getCollections(int driverId) async {
     final res = await _client.get<Map<String, dynamic>>(
       ApiEndpoints.driverCollections(driverId),

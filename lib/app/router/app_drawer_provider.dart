@@ -114,7 +114,11 @@ final appDrawerBuilderProvider = Provider<
                       'collect_payment_165',
                       defaultValue: 'Collect Payment',
                     )),
-          onTap: () => openSection(RouteNames.paymentsPath),
+          onTap: () => openSection(
+            isVendor
+                ? RouteNames.driverCollectionsPath
+                : RouteNames.paymentsPath,
+          ),
         ),
         McDrawerItem(
           icon: Icons.receipt_long_outlined,
