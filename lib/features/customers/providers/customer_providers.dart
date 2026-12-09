@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../assets_tracking/providers/asset_providers.dart';
 import '../data/models/customer_models.dart';
 import '../data/repositories/customer_repository.dart';
 
@@ -113,6 +114,8 @@ class CustomerController extends Notifier<AsyncValue<void>> {
       );
       ref.invalidate(customersListProvider);
       ref.invalidate(allActiveCustomersProvider);
+      ref.invalidate(depositsListProvider);
+      ref.invalidate(dispensersListProvider);
       state = const AsyncData(null);
       return created;
     } catch (err, st) {
@@ -154,6 +157,8 @@ class CustomerController extends Notifier<AsyncValue<void>> {
         );
         ref.invalidate(customersListProvider);
         ref.invalidate(customerDetailProvider(customerId));
+        ref.invalidate(depositsListProvider);
+        ref.invalidate(dispensersListProvider);
       });
 
   Future<bool> updateStatus({
@@ -164,6 +169,8 @@ class CustomerController extends Notifier<AsyncValue<void>> {
         await _repo.updateStatus(customerId: customerId, status: status);
         ref.invalidate(customersListProvider);
         ref.invalidate(customerDetailProvider(customerId));
+        ref.invalidate(depositsListProvider);
+        ref.invalidate(dispensersListProvider);
       });
 
   Future<bool> assignProduct({
@@ -184,6 +191,8 @@ class CustomerController extends Notifier<AsyncValue<void>> {
           balance: balance,
         );
         ref.invalidate(customerProductsProvider(customerId));
+        ref.invalidate(depositsListProvider);
+        ref.invalidate(dispensersListProvider);
       });
 
   Future<bool> removeProduct({
@@ -196,6 +205,18 @@ class CustomerController extends Notifier<AsyncValue<void>> {
           assignmentId: assignmentId,
         );
         ref.invalidate(customerProductsProvider(customerId));
+        ref.invalidate(depositsListProvider);
+        ref.invalidate(dispensersListProvider);
+      });
+
+  Future<bool> moveCustomerPosition({
+    required int customerId,
+    required int position,
+  }) =>
+      _run(() async {
+        await _repo.moveCustomerPosition(customerId, position: position);
+        ref.invalidate(customersListProvider);
+        ref.invalidate(allActiveCustomersProvider);
       });
 
   Future<bool> _run(Future<void> Function() task) async {

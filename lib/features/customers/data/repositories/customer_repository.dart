@@ -152,6 +152,17 @@ class CustomerRepository {
     );
   }
 
+  Future<void> moveCustomerPosition(
+    int customerId, {
+    required int position,
+  }) async {
+    await _client.patch<void>(
+      ApiEndpoints.customerPosition(customerId),
+      data: {'position': position},
+      parser: (_) {},
+    );
+  }
+
   Future<CustomerQrData> getCustomerQr(int customerId) async {
     final res = await _client.get<CustomerQrData>(
       ApiEndpoints.customerQr(customerId),

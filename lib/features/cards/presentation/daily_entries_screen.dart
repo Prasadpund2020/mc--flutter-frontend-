@@ -113,6 +113,7 @@ class _DailyEntriesScreenState extends ConsumerState<DailyEntriesScreen> {
     if (saved == true && mounted) {
       ref.invalidate(allActiveCustomersProvider);
       ref.invalidate(dailyCardsProvider);
+      McToast.showSuccess(context, 'Daily entry saved');
     }
   }
 
@@ -901,7 +902,6 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
 
     if (!mounted) return;
     Navigator.of(context).pop(true);
-    McToast.showSuccess(context, 'Daily entry saved');
   }
 
   @override

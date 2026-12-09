@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/router/route_names.dart';
@@ -8,6 +9,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
+import '../data/models/customer_models.dart';
 import '../providers/customer_providers.dart';
 
 /// Customers List screen (Bottom Tab 1) matching Proposed UI Image 1.
@@ -58,6 +60,37 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
       context.push('${RouteNames.customerDetailPath}?id=$idCandidate');
     } else {
       McToast.showInfo(context, 'Scanned QR: $scanned');
+    }
+  }
+
+  Future<void> _moveCustomerPositionDialog(
+    CustomerItem customer,
+    int currentPos,
+    int totalCount,
+  ) async {
+    final targetPos = await showDialog<int>(
+      context: context,
+      builder: (_) => _MoveCustomerPositionDialog(
+        customerName: customer.name,
+        currentPos: currentPos,
+        totalCount: totalCount,
+      ),
+    );
+
+    if (targetPos == null || targetPos == currentPos || !mounted) return;
+    final ok = await ref.read(customerControllerProvider.notifier).moveCustomerPosition(
+          customerId: customer.customerId,
+          position: targetPos,
+        );
+    if (!mounted) return;
+    if (ok) {
+      McToast.showSuccess(context, 'Moved ${customer.name} to #$targetPos');
+    } else {
+      final err = ref.read(customerControllerProvider).error;
+      McToast.showError(
+        context,
+        err != null ? extractErrorMessage(err) : 'Failed to move customer',
+      );
     }
   }
 
@@ -177,10 +210,20 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                       const SizedBox(height: AppSpacing.sm),
                   itemBuilder: (context, index) {
                     final customer = customers[index];
+                    final canReorder =
+                        role == AppUserRole.vendor && _search.trim().isEmpty;
                     return McCustomerCard(
                       name: customer.name,
                       phone: customer.contact ?? 'Protected',
                       isActive: customer.isActive,
+                      positionNumber: index + 1,
+                      onPositionTap: canReorder
+                          ? () => _moveCustomerPositionDialog(
+                                customer,
+                                index + 1,
+                                customers.length,
+                              )
+                          : null,
                       onTap: () => context.push(
                         '${RouteNames.customerDetailPath}?id=${customer.customerId}',
                       ),
@@ -190,6 +233,75 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
               );
             },
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MoveCustomerPositionDialog extends StatefulWidget {
+  const _MoveCustomerPositionDialog({
+    required this.customerName,
+    required this.currentPos,
+    required this.totalCount,
+  });
+
+  final String customerName;
+  final int currentPos;
+  final int totalCount;
+
+  @override
+  State<_MoveCustomerPositionDialog> createState() =>
+      _MoveCustomerPositionDialogState();
+}
+
+class _MoveCustomerPositionDialogState
+    extends State<_MoveCustomerPositionDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: '${widget.currentPos}');
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Move #${widget.currentPos} ${widget.customerName}'),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        onChanged: (_) {
+          if (_errorText != null) setState(() => _errorText = null);
+        },
+        decoration: InputDecoration(
+          labelText: 'New position (1 to ${widget.totalCount})',
+          errorText: _errorText,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final parsed = int.tryParse(_ctrl.text.trim());
+            if (parsed == null || parsed < 1 || parsed > widget.totalCount) {
+              setState(() {
+                _errorText = 'Enter a number between 1 and ${widget.totalCount}';
+              });
+              return;
+            }
+            Navigator.pop(context, parsed);
+          },
+          child: const Text('Move'),
         ),
       ],
     );

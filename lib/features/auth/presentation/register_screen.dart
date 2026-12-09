@@ -96,15 +96,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   Future<void> _onSignupPressed() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    if (_phoneTakenError != null || _emailTakenError != null) {
-      McToast.showError(context, _phoneTakenError ?? _emailTakenError!);
+    if (_selectedCountry == null) {
+      McToast.showError(context, 'Please select your country');
       return;
     }
-
-    // India vendors can pick a paid plan or Free 20-day trial (matching login.html)
-    if ((_selectedCountry?.name ?? '').toLowerCase() == 'india' &&
-        !_stepSelectPlan) {
-      setState(() => _stepSelectPlan = true);
+    if (_phoneTakenError != null || _emailTakenError != null) {
+      McToast.showError(context, _phoneTakenError ?? _emailTakenError!);
       return;
     }
 
@@ -244,6 +241,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 hintText: 'Select Country',
                 prefixIcon: Icons.public_rounded,
                 value: _selectedCountry,
+                validator: (v) =>
+                    v == null ? 'Please select your country' : null,
                 items: countries
                     .map((c) => DropdownMenuItem(value: c, child: Text(c.name)))
                     .toList(),
@@ -256,7 +255,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 },
               );
             },
-            loading: () => const LinearProgressIndicator(),
+            loading: () => const Row(
+              children: [
+                Expanded(child: LinearProgressIndicator()),
+                SizedBox(width: AppSpacing.sm),
+                Text('Loading countries...', style: TextStyle(fontSize: 12)),
+              ],
+            ),
             error: (_, _) => InkWell(
               onTap: () => ref.invalidate(countriesProvider),
               borderRadius: BorderRadius.circular(12),
@@ -293,8 +298,32 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   });
                 },
               ),
-              loading: () => const LinearProgressIndicator(),
-              error: (_, _) => const SizedBox.shrink(),
+              loading: () => const Row(
+                children: [
+                  Expanded(child: LinearProgressIndicator()),
+                  SizedBox(width: AppSpacing.sm),
+                  Text('Loading states...', style: TextStyle(fontSize: 12)),
+                ],
+              ),
+              error: (err, _) => InkWell(
+                onTap: () => ref.invalidate(
+                  statesByCountryProvider(_selectedCountry!.id),
+                ),
+                borderRadius: BorderRadius.circular(12),
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.location_on_outlined),
+                    suffixIcon: const Icon(Icons.refresh_rounded),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    'Failed to load states (${extractErrorMessage(err)}). Tap to retry',
+                    style: textTheme.bodyMedium,
+                  ),
+                ),
+              ),
             ),
           if (statesAsync != null) const SizedBox(height: AppSpacing.md),
           if (citiesAsync != null)
@@ -308,8 +337,31 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     .toList(),
                 onChanged: (city) => setState(() => _selectedCity = city),
               ),
-              loading: () => const LinearProgressIndicator(),
-              error: (_, _) => const SizedBox.shrink(),
+              loading: () => const Row(
+                children: [
+                  Expanded(child: LinearProgressIndicator()),
+                  SizedBox(width: AppSpacing.sm),
+                  Text('Loading cities...', style: TextStyle(fontSize: 12)),
+                ],
+              ),
+              error: (err, _) => InkWell(
+                onTap: () =>
+                    ref.invalidate(citiesByStateProvider(_selectedState!.id)),
+                borderRadius: BorderRadius.circular(12),
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.location_city_outlined),
+                    suffixIcon: const Icon(Icons.refresh_rounded),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    'Failed to load cities (${extractErrorMessage(err)}). Tap to retry',
+                    style: textTheme.bodyMedium,
+                  ),
+                ),
+              ),
             ),
           if (citiesAsync != null) const SizedBox(height: AppSpacing.md),
           McPhoneField(

@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/router/session_notifier.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/services/file_download_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../data/models/asset_models.dart';
+import '../data/repositories/asset_repository.dart';
 import '../providers/asset_providers.dart';
 
 /// Customer Deposits & Dispensers screen replacing `deposit.html` & `dispenser.html`.
@@ -23,6 +25,7 @@ class AssetsTrackingScreen extends ConsumerStatefulWidget {
 class _AssetsTrackingScreenState extends ConsumerState<AssetsTrackingScreen> {
   final _searchController = TextEditingController();
   late int _tabIndex;
+  bool _downloadingPdf = false;
 
   @override
   void initState() {
@@ -149,6 +152,30 @@ class _AssetsTrackingScreenState extends ConsumerState<AssetsTrackingScreen> {
     }
   }
 
+  Future<void> _downloadDepositsPdf() async {
+    if (_downloadingPdf) return;
+    setState(() => _downloadingPdf = true);
+    try {
+      final query = _searchController.text.trim();
+      final bytes = await ref
+          .read(assetRepositoryProvider)
+          .downloadDepositsPdf(search: query.isEmpty ? null : query);
+      await ref.read(fileDownloadServiceProvider).saveAndOpenBytes(
+            bytes: bytes,
+            filename: 'deposits_report.pdf',
+          );
+      if (mounted) {
+        McToast.showSuccess(context, 'Deposits PDF downloaded');
+      }
+    } catch (err) {
+      if (mounted) {
+        McToast.showError(context, extractErrorMessage(err));
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingPdf = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(sessionProvider).role;
@@ -164,6 +191,53 @@ class _AssetsTrackingScreenState extends ConsumerState<AssetsTrackingScreen> {
     return McScaffold(
       title: isDepositTab ? 'Deposits' : 'Dispensers',
       enableDrawer: true,
+      actions: [
+        if (isDepositTab)
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.xs),
+            child: Tooltip(
+              message: 'Download PDF',
+              child: TextButton.icon(
+                onPressed: _downloadingPdf ? null : _downloadDepositsPdf,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.surface,
+                  backgroundColor: AppColors.surface.withValues(alpha: 0.16),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm + 2,
+                    vertical: 6,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                icon: _downloadingPdf
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.surface,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.download_rounded,
+                        size: 16,
+                        color: AppColors.surface,
+                      ),
+                label: Text(
+                  _downloadingPdf ? 'Downloading...' : 'Download PDF',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.surface,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
       bottomWidget: McFabSummaryBar(
         totalLabel: isDepositTab ? 'Total Deposit' : 'Total Dispensers',
         totalValue: isDepositTab

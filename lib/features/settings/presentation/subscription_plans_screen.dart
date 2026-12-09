@@ -28,7 +28,13 @@ class _SubscriptionPlansScreenState
   @override
   Widget build(BuildContext context) {
     final usageAsync = ref.watch(vendorUsageDetailProvider);
-    final plansAsync = ref.watch(plansByCountryProvider('India'));
+    final profileAsync = ref.watch(vendorProfileProvider);
+    final vendorCountry = profileAsync.value?.countryName;
+    final resolvedCountry =
+        (vendorCountry != null && vendorCountry.trim().isNotEmpty)
+            ? vendorCountry.trim()
+            : 'India';
+    final plansAsync = ref.watch(plansByCountryProvider(resolvedCountry));
     final textTheme = Theme.of(context).textTheme;
 
     return McScaffold(
@@ -63,7 +69,8 @@ class _SubscriptionPlansScreenState
             loading: () => const McLoadingShimmer(itemCount: 3, itemHeight: 84),
             error: (err, _) => McErrorView(
               message: extractErrorMessage(err),
-              onRetry: () => ref.invalidate(plansByCountryProvider('India')),
+              onRetry: () =>
+                  ref.invalidate(plansByCountryProvider(resolvedCountry)),
             ),
             data: (plans) {
               final paidPlans = plans.where((p) => !p.isFree).toList();

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_endpoints.dart';
@@ -43,6 +44,21 @@ class AssetRepository {
     await _client.post<Map<String, dynamic>>(
       ApiEndpoints.returnDeposit(id),
       parser: (raw) => (raw as Map<String, dynamic>?) ?? const {},
+    );
+  }
+
+  Future<Uint8List> downloadDepositsPdf({
+    String? search,
+    int? customerId,
+    int? productId,
+  }) {
+    return _client.downloadBytes(
+      ApiEndpoints.depositsPdf,
+      queryParameters: {
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+        'customerId': ?customerId,
+        'productId': ?productId,
+      },
     );
   }
 

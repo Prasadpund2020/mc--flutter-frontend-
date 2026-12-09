@@ -11,12 +11,16 @@ class McCustomerCard extends StatelessWidget {
     required this.name,
     required this.phone,
     this.isActive = true,
+    this.positionNumber,
+    this.onPositionTap,
     this.onTap,
   });
 
   final String name;
   final String phone;
   final bool isActive;
+  final int? positionNumber;
+  final VoidCallback? onPositionTap;
   final VoidCallback? onTap;
 
   static const List<(Color bg, Color fg)> _avatarPalettes = [
@@ -45,6 +49,39 @@ class McCustomerCard extends StatelessWidget {
           ),
           child: Row(
             children: [
+              if (positionNumber != null) ...[
+                Tooltip(
+                  message: onPositionTap != null ? 'Tap to move position' : '',
+                  child: InkWell(
+                    onTap: onPositionTap,
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      constraints: const BoxConstraints(minWidth: 28),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.skyTint,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.primaryBlue.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '$positionNumber',
+                        style: const TextStyle(
+                          color: AppColors.primaryBlue,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+              ],
               CircleAvatar(
                 radius: 22,
                 backgroundColor: palette.$1,

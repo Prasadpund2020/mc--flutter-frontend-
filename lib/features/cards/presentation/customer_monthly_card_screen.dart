@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../app/router/session_notifier.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/services/launcher_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
@@ -32,6 +33,9 @@ class CustomerMonthlyCardScreen extends ConsumerStatefulWidget {
 
 class _CustomerMonthlyCardScreenState
     extends ConsumerState<CustomerMonthlyCardScreen> {
+  // Hidden to match legacy app; flip to true if entry deletion is enabled later.
+  static const bool _showDeleteEntryAction = false;
+
   int _modeIndex = 0; // 0: Daily, 1: Monthly Summary, 2: Yearly Summary
   int? _selectedProductId;
   late int _year;
@@ -57,124 +61,96 @@ class _CustomerMonthlyCardScreenState
   Future<void> _showQuickEntryDialog({
     required int productId,
     required bool returnable,
+    required List<CustomerProductAssignment> products,
+    String customerName = '',
+    String customerContact = '',
     CardEntryItem? existing,
   }) async {
-    final soldCtrl = TextEditingController(
-      text: existing != null ? '${existing.purchaseCan.toInt()}' : '1',
-    );
-    final emptyCtrl = TextEditingController(
-      text: existing != null ? '${existing.emptyCan}' : '0',
-    );
-    final rateCtrl = TextEditingController(
-      text: existing != null ? '${existing.rate}' : '',
-    );
-    DateTime pickedDate = existing != null
+    final initialDate = existing != null
         ? (DateTime.tryParse(existing.date) ?? DateTime.now())
         : DateTime(_year, _month, DateTime.now().day);
 
-    final saved = await showDialog<bool>(
+    final result = await showDialog<_CardEntryDialogResult>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing != null ? 'Edit Card Entry' : 'Add Card Entry'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                McDateField(
-                  label: 'Date',
-                  selectedDate: pickedDate,
-                  onDateSelected: (d) => setDialogState(() => pickedDate = d),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                McTextField(
-                  labelText: 'Sold Quantity',
-                  hintText: 'Sold jars',
-                  controller: soldCtrl,
-                  keyboardType: TextInputType.number,
-                ),
-                if (returnable) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  McTextField(
-                    labelText: 'Empty Returned',
-                    hintText: 'Empty jars',
-                    controller: emptyCtrl,
-                    keyboardType: TextInputType.number,
-                  ),
-                ],
-                if (existing != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  McTextField(
-                    labelText: 'Rate (₹)',
-                    hintText: 'Rate',
-                    controller: rateCtrl,
-                    keyboardType: TextInputType.number,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(existing != null ? 'Update' : 'Save'),
-            ),
-          ],
-        ),
+      builder: (ctx) => _CardEntryDialog(
+        customerId: widget.customerId,
+        initialProductId: productId,
+        initialReturnable: returnable,
+        initialDate: initialDate,
+        products: products,
+        existing: existing,
       ),
     );
 
-    if (saved != true || !mounted) {
-      soldCtrl.dispose();
-      emptyCtrl.dispose();
-      rateCtrl.dispose();
-      return;
-    }
-
-    final sold = num.tryParse(soldCtrl.text.trim()) ?? 0;
-    final empty = returnable ? (int.tryParse(emptyCtrl.text.trim()) ?? 0) : 0;
-    final rate = double.tryParse(rateCtrl.text.trim());
-    soldCtrl.dispose();
-    emptyCtrl.dispose();
-    rateCtrl.dispose();
+    if (result == null || !mounted) return;
 
     final controller = ref.read(cardControllerProvider.notifier);
+    CardEntryItem? savedItem;
     if (existing != null) {
-      await controller.updateCardEntry(
+      savedItem = await controller.updateCardEntry(
         existing.cardId,
         customerId: widget.customerId,
-        purchaseCan: sold,
-        emptyCan: empty,
-        rate: rate,
-        date: Formatters.isoDate(pickedDate),
+        purchaseCan: result.sold,
+        emptyCan: result.empty,
+        rate: result.rate,
+        date: Formatters.isoDate(result.date),
       );
     } else {
-      await controller.createCardEntry(
+      savedItem = await controller.createCardEntry(
         customerId: widget.customerId,
-        productId: productId,
-        purchaseCan: sold,
-        emptyCan: empty,
-        date: Formatters.isoDate(pickedDate),
+        productId: result.productId,
+        purchaseCan: result.sold,
+        emptyCan: result.empty,
+        date: Formatters.isoDate(result.date),
       );
+      if (mounted && result.productId != _selectedProductId) {
+        setState(() => _selectedProductId = result.productId);
+      }
     }
 
     if (!mounted) return;
     final st = ref.read(cardControllerProvider);
-    if (st.hasError) {
+    if (st.hasError || savedItem == null) {
       McToast.showError(
         context,
         extractErrorMessage(st.error ?? 'Failed to update card entry'),
       );
-    } else {
-      McToast.showSuccess(
-        context,
-        existing != null ? 'Card entry updated' : 'Card entry added',
-      );
+      return;
     }
+
+    if (result.shareOnWhatsApp) {
+      final contact = savedItem.customerContact.isNotEmpty
+          ? savedItem.customerContact
+          : customerContact;
+      if (contact.isNotEmpty) {
+        final custName = savedItem.customerName.isNotEmpty
+            ? savedItem.customerName
+            : (customerName.isNotEmpty ? customerName : 'Customer');
+        final prodName = savedItem.productName.isNotEmpty
+            ? savedItem.productName
+            : products
+                .where((p) => p.productId == result.productId)
+                .map((p) => p.productName)
+                .firstOrNull ??
+                'Product';
+        final msg =
+            'Hello $custName,\nDelivery update (${Formatters.displayDate(result.date)}):\n'
+            'Product: $prodName\n'
+            'Sold: ${savedItem.purchaseCan.toStringAsFixed(savedItem.purchaseCan % 1 == 0 ? 0 : 1)}\n'
+            '${savedItem.returnable ? 'Empty Returned: ${savedItem.emptyCan}\nBottle Balance: ${savedItem.balanceCan}\n' : ''}'
+            'Amount: ${Formatters.currency(savedItem.amount)}\n- Monthly Cards';
+        await ref.read(launcherServiceProvider).openWhatsApp(
+              phoneDigits: contact,
+              message: msg,
+            );
+      }
+    }
+
+    if (!mounted) return;
+    McToast.showSuccess(
+      context,
+      existing != null ? 'Card entry updated' : 'Card entry added',
+    );
   }
 
   Future<void> _confirmDelete(CardEntryItem item) async {
@@ -466,18 +442,22 @@ class _CustomerMonthlyCardScreenState
                                             _showQuickEntryDialog(
                                           productId: item.productId,
                                           returnable: card.product.returnable,
+                                          products: products,
+                                          customerName: card.customerName,
+                                          customerContact: card.customerContact,
                                           existing: item,
                                         ),
                                       ),
-                                      IconButton(
-                                        tooltip: 'Delete',
-                                        icon: const Icon(
-                                          Icons.delete_outline_rounded,
-                                          size: 19,
-                                          color: AppColors.danger,
+                                      if (_showDeleteEntryAction)
+                                        IconButton(
+                                          tooltip: 'Delete',
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 19,
+                                            color: AppColors.danger,
+                                          ),
+                                          onPressed: () => _confirmDelete(item),
                                         ),
-                                        onPressed: () => _confirmDelete(item),
-                                      ),
                                     ],
                                   ),
                               ],
@@ -555,6 +535,9 @@ class _CustomerMonthlyCardScreenState
               ? () => _showQuickEntryDialog(
                     productId: activeProductId,
                     returnable: returnable,
+                    products: products,
+                    customerName: monthlyData?.customerName ?? '',
+                    customerContact: monthlyData?.customerContact ?? '',
                   )
               : null,
         ),
@@ -570,6 +553,205 @@ class _CustomerMonthlyCardScreenState
           ? '${monthlyData!.customerName} Card'
           : 'Monthly Card',
       body: content,
+    );
+  }
+}
+
+class _CardEntryDialogResult {
+  const _CardEntryDialogResult({
+    required this.productId,
+    required this.date,
+    required this.sold,
+    required this.empty,
+    required this.shareOnWhatsApp,
+    this.rate,
+  });
+
+  final int productId;
+  final DateTime date;
+  final num sold;
+  final int empty;
+  final bool shareOnWhatsApp;
+  final double? rate;
+}
+
+class _CardEntryDialog extends ConsumerStatefulWidget {
+  const _CardEntryDialog({
+    required this.customerId,
+    required this.initialProductId,
+    required this.initialReturnable,
+    required this.initialDate,
+    required this.products,
+    this.existing,
+  });
+
+  final int customerId;
+  final int initialProductId;
+  final bool initialReturnable;
+  final DateTime initialDate;
+  final List<CustomerProductAssignment> products;
+  final CardEntryItem? existing;
+
+  @override
+  ConsumerState<_CardEntryDialog> createState() => _CardEntryDialogState();
+}
+
+class _CardEntryDialogState extends ConsumerState<_CardEntryDialog> {
+  late final TextEditingController _soldCtrl;
+  late final TextEditingController _emptyCtrl;
+  late final TextEditingController _rateCtrl;
+  late DateTime _pickedDate;
+  late int _selectedProductId;
+  bool _shareOnWhatsApp = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    _soldCtrl = TextEditingController(
+      text: existing != null ? '${existing.purchaseCan.toInt()}' : '1',
+    );
+    _emptyCtrl = TextEditingController(
+      text: existing != null ? '${existing.emptyCan}' : '0',
+    );
+    _rateCtrl = TextEditingController(
+      text: existing != null ? '${existing.rate}' : '',
+    );
+    _pickedDate = widget.initialDate;
+    _selectedProductId = widget.initialProductId;
+  }
+
+  @override
+  void dispose() {
+    _soldCtrl.dispose();
+    _emptyCtrl.dispose();
+    _rateCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    final previewAsync = _selectedProductId > 0
+        ? ref.watch(
+            cardPreviewProvider(
+              CardPreviewQuery(
+                customerId: widget.customerId,
+                productId: _selectedProductId,
+                date: Formatters.isoDate(_pickedDate),
+              ),
+            ),
+          )
+        : null;
+    final isReturnable =
+        previewAsync?.value?.returnable ?? widget.initialReturnable;
+
+    final hasMatchingProduct = widget.products.any(
+      (p) => p.productId == _selectedProductId,
+    );
+    final selectedProduct = hasMatchingProduct
+        ? widget.products.firstWhere((p) => p.productId == _selectedProductId)
+        : (widget.products.isNotEmpty ? widget.products.first : null);
+
+    return AlertDialog(
+      title: Text(existing != null ? 'Edit Card Entry' : 'Add Card Entry'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            McDateField(
+              label: 'Date',
+              selectedDate: _pickedDate,
+              onDateSelected: (d) => setState(() => _pickedDate = d),
+            ),
+            if (widget.products.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              McDropdownField<CustomerProductAssignment>(
+                hintText: 'Select Product',
+                prefixIcon: Icons.inventory_2_outlined,
+                value: selectedProduct,
+                items: widget.products
+                    .map(
+                      (p) => DropdownMenuItem<CustomerProductAssignment>(
+                        value: p,
+                        child: Text(
+                          '${p.productName} (${Formatters.currency(p.rate)})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: existing != null
+                    ? null
+                    : (p) {
+                        if (p == null) return;
+                        setState(() => _selectedProductId = p.productId);
+                      },
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            McTextField(
+              labelText: 'Sold Quantity',
+              hintText: 'Sold jars',
+              controller: _soldCtrl,
+              keyboardType: TextInputType.number,
+            ),
+            if (isReturnable) ...[
+              const SizedBox(height: AppSpacing.sm),
+              McTextField(
+                labelText: 'Empty Returned',
+                hintText: 'Empty jars',
+                controller: _emptyCtrl,
+                keyboardType: TextInputType.number,
+              ),
+            ],
+            if (existing != null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              McTextField(
+                labelText: 'Rate (₹)',
+                hintText: 'Rate',
+                controller: _rateCtrl,
+                keyboardType: TextInputType.number,
+              ),
+            ],
+            const SizedBox(height: AppSpacing.xs),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _shareOnWhatsApp,
+              onChanged: (v) => setState(() => _shareOnWhatsApp = v ?? true),
+              title: const Text('Share on WhatsApp'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final sold = num.tryParse(_soldCtrl.text.trim()) ?? 0;
+            final empty =
+                isReturnable ? (int.tryParse(_emptyCtrl.text.trim()) ?? 0) : 0;
+            final rate = double.tryParse(_rateCtrl.text.trim());
+            Navigator.pop(
+              context,
+              _CardEntryDialogResult(
+                productId: _selectedProductId,
+                date: _pickedDate,
+                sold: sold,
+                empty: empty,
+                shareOnWhatsApp: _shareOnWhatsApp,
+                rate: rate,
+              ),
+            );
+          },
+          child: Text(existing != null ? 'Update' : 'Save'),
+        ),
+      ],
     );
   }
 }

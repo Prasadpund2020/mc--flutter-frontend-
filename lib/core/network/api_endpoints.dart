@@ -55,6 +55,7 @@ class ApiEndpoints {
   static const String inactiveCustomers = '/customers/inactive';
   static const String exportCustomers = '/customers/export';
   static String customerById(int id) => '/customers/$id';
+  static String customerPosition(int id) => '/customers/$id/position';
   static String customerStatus(int id) => '/customers/$id/status';
   static String customerQr(int id) => '/customers/$id/qr';
   static String customerProducts(int id) => '/customers/$id/products';
@@ -98,6 +99,7 @@ class ApiEndpoints {
   static const String paymentLinks = '/payments/links';
   static String paymentLinkByCode(String code) => '/payments/links/$code';
   static const String deposits = '/deposits';
+  static const String depositsPdf = '/deposits/pdf';
   static String depositById(int id) => '/deposits/$id';
   static String returnDeposit(int id) => '/deposits/$id/return';
   static const String dispensers = '/dispensers';

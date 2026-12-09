@@ -30,6 +30,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".dev"
+        }
         release {
             // Configure release keystore in key.properties before Play Store upload.
             signingConfig = signingConfigs.getByName("debug")
