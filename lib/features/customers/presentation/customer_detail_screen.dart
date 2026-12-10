@@ -391,60 +391,16 @@ class CustomerDetailScreen extends ConsumerWidget {
       return;
     }
 
-    VendorProduct selected = products.first;
-    final rateCtrl = TextEditingController(text: '${selected.rate}');
-
-    final saved = await showDialog<bool>(
+    final result = await showDialog<({int productId, num rate})>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Assign Product'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              McDropdownField<VendorProduct>(
-                hintText: 'Select Product',
-                value: selected,
-                items: products
-                    .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
-                    .toList(),
-                onChanged: (p) {
-                  if (p == null) return;
-                  setDialogState(() {
-                    selected = p;
-                    rateCtrl.text = '${p.rate}';
-                  });
-                },
-              ),
-              const SizedBox(height: AppSpacing.md),
-              McTextField(
-                controller: rateCtrl,
-                hintText: 'Customer Rate',
-                prefixIcon: Icons.currency_rupee_rounded,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Assign'),
-            ),
-          ],
-        ),
-      ),
+      builder: (ctx) => _AssignProductDialog(products: products),
     );
 
-    if (saved == true && context.mounted) {
+    if (result != null && context.mounted) {
       final ok = await ref.read(customerControllerProvider.notifier).assignProduct(
             customerId: customerId,
-            productId: selected.id,
-            rate: num.tryParse(rateCtrl.text.trim()) ?? selected.rate,
+            productId: result.productId,
+            rate: result.rate,
           );
       if (!ok && context.mounted) {
         final err = ref.read(customerControllerProvider).error;
@@ -457,7 +413,6 @@ class CustomerDetailScreen extends ConsumerWidget {
         }
       }
     }
-    rateCtrl.dispose();
   }
 }
 
@@ -562,6 +517,75 @@ class _HeaderCard extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+class _AssignProductDialog extends StatefulWidget {
+  const _AssignProductDialog({required this.products});
+
+  final List<VendorProduct> products;
+
+  @override
+  State<_AssignProductDialog> createState() => _AssignProductDialogState();
+}
+
+class _AssignProductDialogState extends State<_AssignProductDialog> {
+  late VendorProduct _selected = widget.products.first;
+  late final TextEditingController _rateCtrl =
+      TextEditingController(text: '${_selected.rate}');
+
+  @override
+  void dispose() {
+    _rateCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Assign Product'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          McDropdownField<VendorProduct>(
+            hintText: 'Select Product',
+            value: _selected,
+            items: widget.products
+                .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
+                .toList(),
+            onChanged: (p) {
+              if (p == null) return;
+              setState(() {
+                _selected = p;
+                _rateCtrl.text = '${p.rate}';
+              });
+            },
+          ),
+          const SizedBox(height: AppSpacing.md),
+          McTextField(
+            controller: _rateCtrl,
+            hintText: 'Customer Rate',
+            prefixIcon: Icons.currency_rupee_rounded,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final rate =
+                num.tryParse(_rateCtrl.text.trim()) ?? _selected.rate;
+            Navigator.pop(context, (productId: _selected.id, rate: rate));
+          },
+          child: const Text('Assign'),
+        ),
+      ],
     );
   }
 }

@@ -40,39 +40,20 @@ class _AssetsTrackingScreenState extends ConsumerState<AssetsTrackingScreen> {
   }
 
   Future<void> _editValue(CustomerAssetItem item, {required bool isDeposit}) async {
-    final ctrl = TextEditingController(
-      text: isDeposit
-          ? (item.deposit % 1 == 0
-              ? '${item.deposit.toInt()}'
-              : item.deposit.toStringAsFixed(2))
-          : '${item.dispenser}',
-    );
-
-    final ok = await showDialog<bool>(
+    final raw = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isDeposit ? 'Update Deposit' : 'Update Dispenser Count'),
-        content: McTextField(
-          labelText: isDeposit ? 'Deposit Amount (₹)' : 'Number of Dispensers',
-          hintText: isDeposit ? 'Amount' : 'Count',
-          controller: ctrl,
-          keyboardType: TextInputType.number,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Update'),
-          ),
-        ],
+      builder: (ctx) => _AssetAmountDialog(
+        title: isDeposit ? 'Update Deposit' : 'Update Dispenser Count',
+        labelText: isDeposit ? 'Deposit Amount (₹)' : 'Number of Dispensers',
+        hintText: isDeposit ? 'Amount' : 'Count',
+        initialValue: isDeposit
+            ? (item.deposit % 1 == 0
+                ? '${item.deposit.toInt()}'
+                : item.deposit.toStringAsFixed(2))
+            : '${item.dispenser}',
       ),
     );
-    final raw = ctrl.text.trim();
-    ctrl.dispose();
-    if (ok != true || !mounted) return;
+    if (raw == null || !mounted) return;
 
     final controller = ref.read(assetControllerProvider.notifier);
     bool success;
@@ -414,6 +395,57 @@ class _AssetsTrackingScreenState extends ConsumerState<AssetsTrackingScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AssetAmountDialog extends StatefulWidget {
+  const _AssetAmountDialog({
+    required this.title,
+    required this.labelText,
+    required this.hintText,
+    required this.initialValue,
+  });
+
+  final String title;
+  final String labelText;
+  final String hintText;
+  final String initialValue;
+
+  @override
+  State<_AssetAmountDialog> createState() => _AssetAmountDialogState();
+}
+
+class _AssetAmountDialogState extends State<_AssetAmountDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: McTextField(
+        labelText: widget.labelText,
+        hintText: widget.hintText,
+        controller: _ctrl,
+        keyboardType: TextInputType.number,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
+          child: const Text('Update'),
+        ),
+      ],
     );
   }
 }

@@ -80,6 +80,7 @@ class ApiEndpoints {
 
   // Cards (Daily Entries) & Orders
   static const String cards = '/cards';
+  static const String cardsAdjustBalance = '/cards/adjust-balance';
   static String cardById(int cardId) => '/cards/$cardId';
   static const String cardsPreview = '/cards/preview';
   static String customerMonthlyCard(int customerId) => '/cards/customer/$customerId/monthly';

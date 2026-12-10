@@ -209,6 +209,28 @@ class CardController extends Notifier<AsyncValue<void>> {
     return !state.hasError;
   }
 
+  Future<CardEntryItem?> adjustJarBalance({
+    required int customerId,
+    required int productId,
+    required int actualBalance,
+    String? date,
+    String? note,
+  }) async {
+    state = const AsyncLoading();
+    CardEntryItem? adjusted;
+    state = await AsyncValue.guard(() async {
+      adjusted = await _repo.adjustJarBalance(
+        customerId: customerId,
+        productId: productId,
+        actualBalance: actualBalance,
+        date: date,
+        note: note,
+      );
+      _invalidateAll(customerId: customerId);
+    });
+    return state.hasError ? null : adjusted;
+  }
+
   void _invalidateAll({required int customerId}) {
     ref.invalidate(dailyCardsProvider);
     ref.invalidate(cardPreviewProvider);

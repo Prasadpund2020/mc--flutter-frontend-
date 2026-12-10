@@ -28,63 +28,23 @@ class _StockHistoryScreenState extends ConsumerState<StockHistoryScreen> {
   String _dateFilter = '';
 
   Future<void> _showStockEntryDialog({StockHistoryEntry? existing}) async {
-    final qtyCtrl = TextEditingController(
-      text: existing != null ? '${existing.stock}' : '',
-    );
-    var selectedDate = existing?.stockDate != null
+    final initialDate = existing?.stockDate != null
         ? (DateTime.tryParse(existing!.stockDate!) ?? DateTime.now())
         : DateTime.now();
 
-    final saved = await showDialog<bool>(
+    final result = await showDialog<({int qty, DateTime date})>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Add Stock' : 'Edit Stock Entry'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              McDateField(
-                selectedDate: selectedDate,
-                onDateSelected: (d) => setDialogState(() => selectedDate = d),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              McTextField(
-                controller: qtyCtrl,
-                hintText: 'Stock Quantity (e.g. 50)',
-                prefixIcon: Icons.inventory_2_outlined,
-                keyboardType: const TextInputType.numberWithOptions(signed: true),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^-?\d*')),
-                ],
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final val = int.tryParse(qtyCtrl.text.trim());
-                if (val == null || val == 0) return;
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
+      builder: (ctx) => _StockEntryDialog(
+        initialQty: existing != null ? '${existing.stock}' : '',
+        initialDate: initialDate,
+        isEdit: existing != null,
       ),
     );
 
-    if (saved != true || !mounted) {
-      qtyCtrl.dispose();
-      return;
-    }
+    if (result == null || !mounted) return;
 
-    final qty = int.parse(qtyCtrl.text.trim());
-    qtyCtrl.dispose();
-    final isoDate = Formatters.isoDate(selectedDate);
+    final qty = result.qty;
+    final isoDate = Formatters.isoDate(result.date);
     final ctrl = ref.read(productControllerProvider.notifier);
 
     final ok = existing == null
@@ -249,6 +209,79 @@ class _StockHistoryScreenState extends ConsumerState<StockHistoryScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _StockEntryDialog extends StatefulWidget {
+  const _StockEntryDialog({
+    required this.initialQty,
+    required this.initialDate,
+    required this.isEdit,
+  });
+
+  final String initialQty;
+  final DateTime initialDate;
+  final bool isEdit;
+
+  @override
+  State<_StockEntryDialog> createState() => _StockEntryDialogState();
+}
+
+class _StockEntryDialogState extends State<_StockEntryDialog> {
+  late final TextEditingController _qtyCtrl;
+  late DateTime _selectedDate;
+
+  @override
+  void initState() {
+    super.initState();
+    _qtyCtrl = TextEditingController(text: widget.initialQty);
+    _selectedDate = widget.initialDate;
+  }
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.isEdit ? 'Edit Stock Entry' : 'Add Stock'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          McDateField(
+            selectedDate: _selectedDate,
+            onDateSelected: (d) => setState(() => _selectedDate = d),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          McTextField(
+            controller: _qtyCtrl,
+            hintText: 'Stock Quantity (e.g. 50)',
+            prefixIcon: Icons.inventory_2_outlined,
+            keyboardType: const TextInputType.numberWithOptions(signed: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'^-?\d*')),
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final val = int.tryParse(_qtyCtrl.text.trim());
+            if (val == null || val == 0) return;
+            Navigator.pop(context, (qty: val, date: _selectedDate));
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

@@ -151,6 +151,27 @@ class CardRepository {
       parser: (raw) => (raw as Map<String, dynamic>?) ?? const {},
     );
   }
+
+  Future<CardEntryItem> adjustJarBalance({
+    required int customerId,
+    required int productId,
+    required int actualBalance,
+    String? date,
+    String? note,
+  }) async {
+    final res = await _client.post<CardEntryItem>(
+      ApiEndpoints.cardsAdjustBalance,
+      data: {
+        'customerId': customerId,
+        'productId': productId,
+        'actualBalance': actualBalance,
+        'date': ?date,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+      parser: (raw) => CardEntryItem.fromJson(raw as Map<String, dynamic>),
+    );
+    return res.data;
+  }
 }
 
 final cardRepositoryProvider = Provider<CardRepository>((ref) {

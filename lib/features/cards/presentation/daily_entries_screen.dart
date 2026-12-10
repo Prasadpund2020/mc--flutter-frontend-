@@ -805,7 +805,6 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
 
   int get _soldQty => int.tryParse(_soldController.text.trim()) ?? 0;
   int get _emptyQty => int.tryParse(_emptyController.text.trim()) ?? 0;
-  int get _balanceQty => int.tryParse(_balanceController.text.trim()) ?? 0;
   String get _isoDate => Formatters.isoDate(_selectedDate);
 
   void _syncAutoBalance(CardEntryPreview? preview) {
@@ -834,14 +833,6 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
     });
   }
 
-  void _stepBalance(int delta) {
-    final next = _balanceQty + delta;
-    setState(() {
-      _balanceEditedManually = true;
-      _balanceController.text = '$next';
-    });
-  }
-
   Future<void> _submit(
     CustomerProductAssignment? activeProduct,
     CardEntryPreview? preview,
@@ -857,9 +848,6 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
     final empty = isReturnable
         ? (int.tryParse(_emptyController.text.trim()) ?? 0)
         : 0;
-    final manualBalance = isReturnable && _balanceEditedManually
-        ? int.tryParse(_balanceController.text.trim())
-        : null;
     if (sold < 0) {
       McToast.showError(context, 'Enter valid sold quantity');
       return;
@@ -870,7 +858,6 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
           productId: activeProduct.productId,
           purchaseCan: sold,
           emptyCan: empty,
-          balanceCan: manualBalance,
           date: _isoDate,
         );
 
@@ -1109,14 +1096,43 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
                   onChanged: (_) => setState(() => _syncAutoBalance(preview)),
                 ),
                 const SizedBox(height: AppSpacing.md),
-                _StepperRow(
-                  icon: Icons.balance_rounded,
-                  label: l10n.tr('balance', defaultValue: 'Balance'),
-                  controller: _balanceController,
-                  allowSigned: true,
-                  onMinus: () => _stepBalance(-1),
-                  onPlus: () => _stepBalance(1),
-                  onChanged: (_) => _balanceEditedManually = true,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm + 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.balance_rounded,
+                        color: AppColors.primaryBlue,
+                        size: 20,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          l10n.tr('balance', defaultValue: 'Balance'),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.slate,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        _balanceController.text,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.controlNavy,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
               const SizedBox(height: AppSpacing.sm),
@@ -1185,7 +1201,6 @@ class _StepperRow extends StatelessWidget {
     required this.onMinus,
     required this.onPlus,
     required this.onChanged,
-    this.allowSigned = false,
   });
 
   final IconData icon;
@@ -1194,7 +1209,6 @@ class _StepperRow extends StatelessWidget {
   final VoidCallback onMinus;
   final VoidCallback onPlus;
   final ValueChanged<String> onChanged;
-  final bool allowSigned;
 
   @override
   Widget build(BuildContext context) {
@@ -1218,7 +1232,7 @@ class _StepperRow extends StatelessWidget {
           child: McTextField(
             hintText: '0',
             controller: controller,
-            keyboardType: TextInputType.numberWithOptions(signed: allowSigned),
+            keyboardType: TextInputType.number,
             onChanged: onChanged,
           ),
         ),

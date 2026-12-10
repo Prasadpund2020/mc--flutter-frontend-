@@ -41,6 +41,9 @@ class CardEntryItem {
     this.returnable = true,
     this.deliveredBy,
     this.canEdit = false,
+    this.isManualBalance = false,
+    this.balanceNote,
+    this.adjustedBy,
   });
 
   final int cardId;
@@ -61,6 +64,9 @@ class CardEntryItem {
   final bool returnable;
   final String? deliveredBy;
   final bool canEdit;
+  final bool isManualBalance;
+  final String? balanceNote;
+  final String? adjustedBy;
 
   factory CardEntryItem.fromJson(Map<String, dynamic> json) {
     final purchase = _parseDouble(json['purchaseCan'] ?? json['purchase_can']);
@@ -90,6 +96,11 @@ class CardEntryItem {
       returnable: _parseYesBool(json['returnable'], fallback: true),
       deliveredBy: (json['deliveredBy'] ?? json['delivered_by']) as String?,
       canEdit: json['canEdit'] == true,
+      isManualBalance: json['isManualBalance'] == true ||
+          json['is_manual_balance'] == 1 ||
+          json['is_manual_balance'] == true,
+      balanceNote: (json['balanceNote'] ?? json['balance_note']) as String?,
+      adjustedBy: (json['adjustedBy'] ?? json['adjusted_by']) as String?,
     );
   }
 }

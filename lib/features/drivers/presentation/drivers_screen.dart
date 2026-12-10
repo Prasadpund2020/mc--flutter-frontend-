@@ -26,14 +26,7 @@ class _DriversScreenState extends ConsumerState<DriversScreen> {
   String _search = '';
 
   Future<void> _showDriverForm({DriverItem? existing}) async {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final phoneCtrl = TextEditingController(text: existing?.contact ?? '');
-    final emailCtrl = TextEditingController(text: existing?.email ?? '');
-    final addressCtrl = TextEditingController(text: existing?.address ?? '');
-    final passCtrl = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
-    final saved = await showModalBottomSheet<bool>(
+    final result = await showModalBottomSheet<_DriverFormResult>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -41,96 +34,18 @@ class _DriversScreenState extends ConsumerState<DriversScreen> {
         borderRadius:
             BorderRadius.vertical(top: Radius.circular(AppSpacing.radiusLg)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.xl,
-          AppSpacing.lg,
-          AppSpacing.xl,
-          MediaQuery.viewInsetsOf(ctx).bottom + AppSpacing.xl,
-        ),
-        child: SingleChildScrollView(
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  existing == null ? 'Add New Driver' : 'Edit Driver',
-                  style: Theme.of(ctx).textTheme.titleLarge,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                McPhoneField(
-                  controller: phoneCtrl,
-                  hintText: 'Mobile Number',
-                  validator: Validators.phone,
-                  onActionTap: () async {
-                    final picked =
-                        await ref.read(contactPickerServiceProvider).pickContact();
-                    if (picked != null) {
-                      if (picked.phoneDigits.isNotEmpty) {
-                        phoneCtrl.text = picked.phoneDigits;
-                      }
-                      if (nameCtrl.text.trim().isEmpty && picked.name.isNotEmpty) {
-                        nameCtrl.text = picked.name;
-                      }
-                    }
-                  },
-                ),
-                const SizedBox(height: AppSpacing.md),
-                McTextField(
-                  controller: nameCtrl,
-                  hintText: 'Driver Name',
-                  prefixIcon: Icons.person_outline_rounded,
-                  validator: (v) =>
-                      Validators.requiredField(v, label: 'Driver name'),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                McTextField(
-                  controller: emailCtrl,
-                  hintText: 'Email (optional)',
-                  prefixIcon: Icons.email_outlined,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                McTextField(
-                  controller: addressCtrl,
-                  hintText: 'Address (optional)',
-                  prefixIcon: Icons.home_outlined,
-                ),
-                if (existing == null) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  McTextField(
-                    controller: passCtrl,
-                    hintText: 'Password (leave blank to auto-generate)',
-                    prefixIcon: Icons.lock_outline_rounded,
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.lg),
-                McPrimaryButton(
-                  label: existing == null ? 'Submit' : 'Update',
-                  onPressed: () {
-                    if (formKey.currentState?.validate() ?? false) {
-                      Navigator.pop(ctx, true);
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (ctx) => _DriverFormSheet(existing: existing),
     );
 
-    if (saved == true && mounted) {
+    if (result != null && mounted) {
       final ctrl = ref.read(driverControllerProvider.notifier);
       if (existing == null) {
         final created = await ctrl.createDriver(
-          name: nameCtrl.text,
-          contact: phoneCtrl.text,
-          email: emailCtrl.text,
-          address: addressCtrl.text,
-          password: passCtrl.text,
+          name: result.name,
+          contact: result.contact,
+          email: result.email,
+          address: result.address,
+          password: result.password,
         );
         if (mounted && created != null) {
           if (created.temporaryPassword != null) {
@@ -165,10 +80,10 @@ class _DriversScreenState extends ConsumerState<DriversScreen> {
       } else {
         final ok = await ctrl.updateDriver(
           existing.id,
-          name: nameCtrl.text,
-          contact: phoneCtrl.text,
-          email: emailCtrl.text,
-          address: addressCtrl.text,
+          name: result.name,
+          contact: result.contact,
+          email: result.email,
+          address: result.address,
         );
         if (mounted) {
           if (ok) {
@@ -182,12 +97,6 @@ class _DriversScreenState extends ConsumerState<DriversScreen> {
         }
       }
     }
-
-    nameCtrl.dispose();
-    phoneCtrl.dispose();
-    emailCtrl.dispose();
-    addressCtrl.dispose();
-    passCtrl.dispose();
   }
 
   @override
@@ -348,6 +257,147 @@ class _DriversScreenState extends ConsumerState<DriversScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DriverFormResult {
+  const _DriverFormResult({
+    required this.name,
+    required this.contact,
+    required this.email,
+    required this.address,
+    required this.password,
+  });
+
+  final String name;
+  final String contact;
+  final String email;
+  final String address;
+  final String password;
+}
+
+class _DriverFormSheet extends ConsumerStatefulWidget {
+  const _DriverFormSheet({this.existing});
+
+  final DriverItem? existing;
+
+  @override
+  ConsumerState<_DriverFormSheet> createState() => _DriverFormSheetState();
+}
+
+class _DriverFormSheetState extends ConsumerState<_DriverFormSheet> {
+  late final TextEditingController _nameCtrl =
+      TextEditingController(text: widget.existing?.name ?? '');
+  late final TextEditingController _phoneCtrl =
+      TextEditingController(text: widget.existing?.contact ?? '');
+  late final TextEditingController _emailCtrl =
+      TextEditingController(text: widget.existing?.email ?? '');
+  late final TextEditingController _addressCtrl =
+      TextEditingController(text: widget.existing?.address ?? '');
+  final TextEditingController _passCtrl = TextEditingController();
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
+    _addressCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.lg,
+        AppSpacing.xl,
+        MediaQuery.viewInsetsOf(context).bottom + AppSpacing.xl,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                existing == null ? 'Add New Driver' : 'Edit Driver',
+                style: Theme.of(context).textTheme.titleLarge,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              McPhoneField(
+                controller: _phoneCtrl,
+                hintText: 'Mobile Number',
+                validator: Validators.phone,
+                onActionTap: () async {
+                  final picked =
+                      await ref.read(contactPickerServiceProvider).pickContact();
+                  if (picked != null && mounted) {
+                    if (picked.phoneDigits.isNotEmpty) {
+                      _phoneCtrl.text = picked.phoneDigits;
+                    }
+                    if (_nameCtrl.text.trim().isEmpty && picked.name.isNotEmpty) {
+                      _nameCtrl.text = picked.name;
+                    }
+                  }
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              McTextField(
+                controller: _nameCtrl,
+                hintText: 'Driver Name',
+                prefixIcon: Icons.person_outline_rounded,
+                validator: (v) =>
+                    Validators.requiredField(v, label: 'Driver name'),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              McTextField(
+                controller: _emailCtrl,
+                hintText: 'Email (optional)',
+                prefixIcon: Icons.email_outlined,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              McTextField(
+                controller: _addressCtrl,
+                hintText: 'Address (optional)',
+                prefixIcon: Icons.home_outlined,
+              ),
+              if (existing == null) ...[
+                const SizedBox(height: AppSpacing.md),
+                McTextField(
+                  controller: _passCtrl,
+                  hintText: 'Password (leave blank to auto-generate)',
+                  prefixIcon: Icons.lock_outline_rounded,
+                ),
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              McPrimaryButton(
+                label: existing == null ? 'Submit' : 'Update',
+                onPressed: () {
+                  if (_formKey.currentState?.validate() ?? false) {
+                    Navigator.pop(
+                      context,
+                      _DriverFormResult(
+                        name: _nameCtrl.text,
+                        contact: _phoneCtrl.text,
+                        email: _emailCtrl.text,
+                        address: _addressCtrl.text,
+                        password: _passCtrl.text,
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

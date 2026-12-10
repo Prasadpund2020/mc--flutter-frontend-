@@ -103,43 +103,11 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
       };
 
   Future<void> _editVendorUpiId(String? current) async {
-    final ctrl = TextEditingController(text: current ?? '');
-    final saved = await showDialog<bool>(
+    final upi = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Vendor UPI ID'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Enter your UPI ID (e.g., shopname@upi) to generate direct UPI payment links & QR codes.',
-              style: TextStyle(fontSize: 13, color: AppColors.slate),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            McTextField(
-              labelText: 'UPI ID',
-              hintText: 'merchant@bank',
-              prefixIcon: Icons.qr_code_rounded,
-              controller: ctrl,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (ctx) => _VendorUpiDialog(initialValue: current ?? ''),
     );
-    final upi = ctrl.text.trim();
-    ctrl.dispose();
-    if (saved != true || upi.isEmpty || !mounted) return;
+    if (upi == null || upi.isEmpty || !mounted) return;
 
     final updated =
         await ref.read(paymentControllerProvider.notifier).saveVendorUpiId(upi);
@@ -939,6 +907,60 @@ class _RequestUpiPaymentSheetState
           ],
         ),
       ),
+    );
+  }
+}
+
+class _VendorUpiDialog extends StatefulWidget {
+  const _VendorUpiDialog({required this.initialValue});
+
+  final String initialValue;
+
+  @override
+  State<_VendorUpiDialog> createState() => _VendorUpiDialogState();
+}
+
+class _VendorUpiDialogState extends State<_VendorUpiDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Vendor UPI ID'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Enter your UPI ID (e.g., shopname@upi) to generate direct UPI payment links & QR codes.',
+            style: TextStyle(fontSize: 13, color: AppColors.slate),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          McTextField(
+            labelText: 'UPI ID',
+            hintText: 'merchant@bank',
+            prefixIcon: Icons.qr_code_rounded,
+            controller: _ctrl,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

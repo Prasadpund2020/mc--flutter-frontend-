@@ -69,32 +69,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   }
 
   Future<void> _confirmCleanup() async {
-    final daysCtrl = TextEditingController(text: '10');
-    final confirmed = await showDialog<bool>(
+    final days = await showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cleanup Old Notifications'),
-        content: McTextField(
-          labelText: 'Keep recent days',
-          hintText: '10',
-          controller: daysCtrl,
-          keyboardType: TextInputType.number,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Cleanup'),
-          ),
-        ],
-      ),
+      builder: (ctx) => const _CleanupDaysDialog(),
     );
-    final days = int.tryParse(daysCtrl.text.trim()) ?? 10;
-    daysCtrl.dispose();
-    if (confirmed != true || !mounted) return;
+    if (days == null || !mounted) return;
 
     final deleted = await ref
         .read(notificationControllerProvider.notifier)
@@ -624,6 +603,49 @@ class _TypeChip extends StatelessWidget {
       label: Text(label),
       selected: selected,
       onSelected: (_) => onTap(),
+    );
+  }
+}
+
+class _CleanupDaysDialog extends StatefulWidget {
+  const _CleanupDaysDialog();
+
+  @override
+  State<_CleanupDaysDialog> createState() => _CleanupDaysDialogState();
+}
+
+class _CleanupDaysDialogState extends State<_CleanupDaysDialog> {
+  final TextEditingController _daysCtrl = TextEditingController(text: '10');
+
+  @override
+  void dispose() {
+    _daysCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Cleanup Old Notifications'),
+      content: McTextField(
+        labelText: 'Keep recent days',
+        hintText: '10',
+        controller: _daysCtrl,
+        keyboardType: TextInputType.number,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final days = int.tryParse(_daysCtrl.text.trim()) ?? 10;
+            Navigator.pop(context, days);
+          },
+          child: const Text('Cleanup'),
+        ),
+      ],
     );
   }
 }

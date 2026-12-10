@@ -293,37 +293,88 @@ class _CustomerMonthlyCardScreenState
                   ),
                 ),
               ],
-              if (_modeIndex != 2) ...[
+              if (_modeIndex != 2 ||
+                  (role == AppUserRole.vendor &&
+                      activeProductId > 0 &&
+                      returnable)) ...[
                 const SizedBox(height: AppSpacing.sm),
-                Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.chevron_left_rounded),
-                        onPressed: () =>
-                            _modeIndex == 0 ? _shiftMonth(-1) : setState(() => _year--),
-                      ),
-                      Text(
-                        _modeIndex == 0 ? monthLabel : '$_year',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                          color: AppColors.controlNavy,
+                Row(
+                  children: [
+                    if (_modeIndex != 2)
+                      Expanded(
+                        child: Container(
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(
+                              AppSpacing.radiusPill,
+                            ),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.chevron_left_rounded),
+                                onPressed: () => _modeIndex == 0
+                                    ? _shiftMonth(-1)
+                                    : setState(() => _year--),
+                              ),
+                              Text(
+                                _modeIndex == 0 ? monthLabel : '$_year',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                  color: AppColors.controlNavy,
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.chevron_right_rounded),
+                                onPressed: () => _modeIndex == 0
+                                    ? _shiftMonth(1)
+                                    : setState(() => _year++),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    if (role == AppUserRole.vendor &&
+                        activeProductId > 0 &&
+                        returnable) ...[
+                      if (_modeIndex != 2) const SizedBox(width: AppSpacing.sm),
+                      SizedBox(
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _showAdjustBalanceDialog(
+                            productId: activeProductId,
+                            currentBalance: totals.latestBalance,
+                          ),
+                          icon: const Icon(Icons.tune_rounded, size: 17),
+                          label: const Text(
+                            'Adjust Bal',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: AppColors.skyTint,
+                            foregroundColor: AppColors.primaryBlue,
+                            side: const BorderSide(
+                              color: AppColors.primaryBlue,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppSpacing.radiusPill,
+                              ),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                            ),
+                          ),
                         ),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.chevron_right_rounded),
-                        onPressed: () =>
-                            _modeIndex == 0 ? _shiftMonth(1) : setState(() => _year++),
-                      ),
                     ],
-                  ),
+                  ],
                 ),
               ],
             ],
@@ -414,6 +465,45 @@ class _CustomerMonthlyCardScreenState
                                           color: AppColors.controlNavy,
                                         ),
                                       ),
+                                      if (item.isManualBalance) ...[
+                                        const SizedBox(height: 3),
+                                        Wrap(
+                                          spacing: 6,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.warningBg,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: const Text(
+                                                'Adjusted',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppColors.warning,
+                                                ),
+                                              ),
+                                            ),
+                                            if (item.balanceNote != null &&
+                                                item.balanceNote!.isNotEmpty)
+                                              Text(
+                                                item.balanceNote!,
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  color: AppColors.slate,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
                                       const SizedBox(height: 2),
                                       Text(
                                         '${Formatters.currency(item.amount)}'
@@ -554,6 +644,44 @@ class _CustomerMonthlyCardScreenState
           : 'Monthly Card',
       body: content,
     );
+  }
+
+  Future<void> _showAdjustBalanceDialog({
+    required int productId,
+    required int currentBalance,
+  }) async {
+    final maxDay = DateTime(_year, _month + 1, 0).day;
+    final safeDay = DateTime.now().day.clamp(1, maxDay);
+    final result = await showDialog<({int actualBalance, DateTime date, String note})>(
+      context: context,
+      builder: (ctx) => _AdjustBalanceDialog(
+        currentBalance: currentBalance,
+        initialDate: DateTime(_year, _month, safeDay),
+      ),
+    );
+    if (result == null || !mounted) return;
+
+    final created = await ref.read(cardControllerProvider.notifier).adjustJarBalance(
+          customerId: widget.customerId,
+          productId: productId,
+          actualBalance: result.actualBalance,
+          date: Formatters.isoDate(result.date),
+          note: result.note,
+        );
+    if (!mounted) return;
+    if (created != null) {
+      McToast.showSuccess(
+        context,
+        'Jar balance adjusted to ${created.balanceCan}',
+      );
+    } else {
+      McToast.showError(
+        context,
+        extractErrorMessage(
+          ref.read(cardControllerProvider).error ?? 'Failed to adjust balance',
+        ),
+      );
+    }
   }
 }
 
@@ -750,6 +878,176 @@ class _CardEntryDialogState extends ConsumerState<_CardEntryDialog> {
             );
           },
           child: Text(existing != null ? 'Update' : 'Save'),
+        ),
+      ],
+    );
+  }
+}
+
+
+class _AdjustBalanceDialog extends StatefulWidget {
+  const _AdjustBalanceDialog({
+    required this.currentBalance,
+    required this.initialDate,
+  });
+
+  final int currentBalance;
+  final DateTime initialDate;
+
+  @override
+  State<_AdjustBalanceDialog> createState() => _AdjustBalanceDialogState();
+}
+
+class _AdjustBalanceDialogState extends State<_AdjustBalanceDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _balCtrl;
+  late final TextEditingController _noteCtrl;
+  late DateTime _selectedDate;
+
+  @override
+  void initState() {
+    super.initState();
+    _balCtrl = TextEditingController(text: '${widget.currentBalance}');
+    _noteCtrl = TextEditingController();
+    _selectedDate = widget.initialDate;
+  }
+
+  @override
+  void dispose() {
+    _balCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 30)),
+    );
+    if (picked != null && mounted) {
+      setState(() => _selectedDate = picked);
+    }
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final actual = int.parse(_balCtrl.text.trim());
+    Navigator.of(context).pop((
+      actualBalance: actual,
+      date: _selectedDate,
+      note: _noteCtrl.text.trim(),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dateStr = DateFormat('dd MMM yyyy').format(_selectedDate);
+    return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      ),
+      title: const Text(
+        'Adjust Jar Balance',
+        style: TextStyle(
+          fontWeight: FontWeight.w700,
+          color: AppColors.controlNavy,
+        ),
+      ),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.sm + 2),
+                decoration: BoxDecoration(
+                  color: AppColors.skyTint,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Current balance: ${widget.currentBalance} jars',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: AppColors.controlNavy,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Creates a verified checkpoint. Edits before this date will not overwrite it.',
+                      style: TextStyle(fontSize: 11.5, color: AppColors.slate),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              InkWell(
+                onTap: _pickDate,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: 'Verification Date',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                    ),
+                    suffixIcon: const Icon(Icons.calendar_today, size: 18),
+                  ),
+                  child: Text(dateStr),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: _balCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Actual Jar Count',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                  ),
+                ),
+                validator: (val) {
+                  final parsed = int.tryParse((val ?? '').trim());
+                  if (parsed == null || parsed < 0) {
+                    return 'Enter a valid non-negative integer';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: _noteCtrl,
+                maxLength: 255,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: 'Reason / Note (optional)',
+                  hintText: 'e.g. Physical count verified with customer',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.primaryBlue,
+          ),
+          onPressed: _submit,
+          child: const Text('Save Adjustment'),
         ),
       ],
     );

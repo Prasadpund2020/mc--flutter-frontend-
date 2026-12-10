@@ -20,82 +20,21 @@ class DriverPayoutsScreen extends ConsumerWidget {
   final String driverName;
 
   Future<void> _addPayoutDialog(BuildContext context, WidgetRef ref) async {
-    final amountCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    var mode = 'Cash';
-    var date = DateTime.now();
-
-    final saved = await showDialog<bool>(
+    final result = await showDialog<
+        ({int amount, DateTime date, String mode, String note})>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Record Driver Payout'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              McDateField(
-                selectedDate: date,
-                onDateSelected: (d) => setDialogState(() => date = d),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              McTextField(
-                controller: amountCtrl,
-                hintText: 'Amount (₹)',
-                prefixIcon: Icons.currency_rupee_rounded,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              McDropdownField<String>(
-                hintText: 'Payment Mode',
-                value: mode,
-                items: const [
-                  DropdownMenuItem(value: 'Cash', child: Text('Cash')),
-                  DropdownMenuItem(value: 'Online', child: Text('Online')),
-                  DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
-                ],
-                onChanged: (v) {
-                  if (v != null) setDialogState(() => mode = v);
-                },
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              McTextField(
-                controller: noteCtrl,
-                hintText: 'Note (optional)',
-                prefixIcon: Icons.note_outlined,
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final amt = int.tryParse(amountCtrl.text.trim()) ?? 0;
-                if (amt > 0) Navigator.pop(ctx, true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
+      builder: (ctx) => const _RecordDriverPayoutDialog(),
     );
 
-    if (saved == true && context.mounted) {
-      final amt = int.parse(amountCtrl.text.trim());
+    if (result != null && context.mounted) {
       await ref.read(driverControllerProvider.notifier).addPayout(
             driverId: driverId,
-            amount: amt,
-            date: Formatters.isoDate(date),
-            paymentMode: mode,
-            paymentText: noteCtrl.text,
+            amount: result.amount,
+            date: Formatters.isoDate(result.date),
+            paymentMode: result.mode,
+            paymentText: result.note,
           );
     }
-
-    amountCtrl.dispose();
-    noteCtrl.dispose();
   }
 
   @override
@@ -171,6 +110,94 @@ class DriverPayoutsScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _RecordDriverPayoutDialog extends StatefulWidget {
+  const _RecordDriverPayoutDialog();
+
+  @override
+  State<_RecordDriverPayoutDialog> createState() =>
+      _RecordDriverPayoutDialogState();
+}
+
+class _RecordDriverPayoutDialogState extends State<_RecordDriverPayoutDialog> {
+  final TextEditingController _amountCtrl = TextEditingController();
+  final TextEditingController _noteCtrl = TextEditingController();
+  String _mode = 'Cash';
+  DateTime _date = DateTime.now();
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Record Driver Payout'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          McDateField(
+            selectedDate: _date,
+            onDateSelected: (d) => setState(() => _date = d),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          McTextField(
+            controller: _amountCtrl,
+            hintText: 'Amount (₹)',
+            prefixIcon: Icons.currency_rupee_rounded,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          McDropdownField<String>(
+            hintText: 'Payment Mode',
+            value: _mode,
+            items: const [
+              DropdownMenuItem(value: 'Cash', child: Text('Cash')),
+              DropdownMenuItem(value: 'Online', child: Text('Online')),
+              DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _mode = v);
+            },
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          McTextField(
+            controller: _noteCtrl,
+            hintText: 'Note (optional)',
+            prefixIcon: Icons.note_outlined,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final amt = int.tryParse(_amountCtrl.text.trim()) ?? 0;
+            if (amt > 0) {
+              Navigator.pop(
+                context,
+                (
+                  amount: amt,
+                  date: _date,
+                  mode: _mode,
+                  note: _noteCtrl.text,
+                ),
+              );
+            }
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

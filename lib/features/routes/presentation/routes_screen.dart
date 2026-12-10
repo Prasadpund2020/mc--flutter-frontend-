@@ -19,36 +19,19 @@ class RoutesScreen extends ConsumerWidget {
     WidgetRef ref, {
     RouteItem? existing,
   }) async {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final saved = await showDialog<bool>(
+    final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Add New Route' : 'Edit Route'),
-        content: McTextField(
-          controller: nameCtrl,
-          hintText: 'Route Name',
-          prefixIcon: Icons.alt_route_rounded,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (nameCtrl.text.trim().isNotEmpty) Navigator.pop(ctx, true);
-            },
-            child: Text(existing == null ? 'Create' : 'Save'),
-          ),
-        ],
+      builder: (ctx) => _RouteNameDialog(
+        initialName: existing?.name ?? '',
+        isEdit: existing != null,
       ),
     );
 
-    if (saved == true && context.mounted) {
+    if (name != null && context.mounted) {
       final ctrl = ref.read(routeControllerProvider.notifier);
       final ok = existing == null
-          ? await ctrl.createRoute(name: nameCtrl.text)
-          : await ctrl.updateRoute(existing.routeId, name: nameCtrl.text);
+          ? await ctrl.createRoute(name: name)
+          : await ctrl.updateRoute(existing.routeId, name: name);
       if (context.mounted && ok) {
         McToast.showSuccess(
           context,
@@ -56,7 +39,6 @@ class RoutesScreen extends ConsumerWidget {
         );
       }
     }
-    nameCtrl.dispose();
   }
 
   @override
@@ -143,6 +125,55 @@ class RoutesScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _RouteNameDialog extends StatefulWidget {
+  const _RouteNameDialog({
+    required this.initialName,
+    required this.isEdit,
+  });
+
+  final String initialName;
+  final bool isEdit;
+
+  @override
+  State<_RouteNameDialog> createState() => _RouteNameDialogState();
+}
+
+class _RouteNameDialogState extends State<_RouteNameDialog> {
+  late final TextEditingController _nameCtrl =
+      TextEditingController(text: widget.initialName);
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.isEdit ? 'Edit Route' : 'Add New Route'),
+      content: McTextField(
+        controller: _nameCtrl,
+        hintText: 'Route Name',
+        prefixIcon: Icons.alt_route_rounded,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final name = _nameCtrl.text.trim();
+            if (name.isNotEmpty) Navigator.pop(context, name);
+          },
+          child: Text(widget.isEdit ? 'Save' : 'Create'),
+        ),
+      ],
     );
   }
 }
