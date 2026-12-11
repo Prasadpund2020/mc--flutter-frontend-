@@ -22,10 +22,39 @@ class Validators {
     return null;
   }
 
-  static String? phone(String? value, {bool isRequired = true}) {
+  static const Map<int, ({int min, int max})> _countryPhoneLengths = {
+    1: (min: 10, max: 10),
+    44: (min: 10, max: 11),
+    60: (min: 9, max: 10),
+    61: (min: 9, max: 9),
+    65: (min: 8, max: 8),
+    86: (min: 11, max: 11),
+    91: (min: 10, max: 10),
+    92: (min: 10, max: 10),
+    94: (min: 9, max: 9),
+    880: (min: 10, max: 10),
+    966: (min: 9, max: 9),
+    971: (min: 9, max: 9),
+    977: (min: 10, max: 10),
+  };
+
+  static String? phone(
+    String? value, {
+    bool isRequired = true,
+    int? countryCode,
+  }) {
     final digits = (value ?? '').replaceAll(RegExp(r'\D'), '');
     if (digits.isEmpty) {
       return isRequired ? 'Mobile number is required' : null;
+    }
+    final rule = countryCode != null ? _countryPhoneLengths[countryCode] : null;
+    if (rule != null) {
+      if (digits.length < rule.min || digits.length > rule.max) {
+        return rule.min == rule.max
+            ? 'Enter a ${rule.min}-digit mobile number'
+            : 'Enter a ${rule.min}-${rule.max} digit mobile number';
+      }
+      return null;
     }
     if (digits.length < 7 || digits.length > 15) {
       return 'Enter a valid mobile number';

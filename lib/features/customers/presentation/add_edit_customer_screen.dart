@@ -130,41 +130,6 @@ class _AddEditCustomerScreenState
       return;
     }
 
-    final activeProducts =
-        ref.read(productsListProvider).asData?.value.active ?? const [];
-    if (activeProducts.isEmpty) {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.inventory_2_outlined, color: AppColors.primaryBlue),
-              SizedBox(width: AppSpacing.sm),
-              Expanded(child: Text('Add Product First')),
-            ],
-          ),
-          content: const Text(
-            'At least 1 active product is required before adding a customer.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                ProductFormSheet.show(context);
-              },
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add Product'),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-
     final created = await ctrl.createCustomer(
       name: _nameCtrl.text.trim(),
       contact: _phoneCtrl.text.trim(),
@@ -446,9 +411,14 @@ class _AddEditCustomerScreenState
                       McPhoneField(
                         controller: _phoneCtrl,
                         hintText: 'Enter mobile number',
+                        countryCode:
+                            '+${profileAsync.value?.contactCode ?? 91}',
                         onActionTap: _importFromContacts,
                         actionTooltip: 'Import from contacts',
-                        validator: Validators.phone,
+                        validator: (v) => Validators.phone(
+                          v,
+                          countryCode: profileAsync.value?.contactCode ?? 91,
+                        ),
                       ),
                       const SizedBox(height: AppSpacing.md),
                       McTextField(
@@ -523,7 +493,7 @@ class _AddEditCustomerScreenState
                                     const SizedBox(width: AppSpacing.sm),
                                     const Expanded(
                                       child: Text(
-                                        'Add at least 1 product first to assign to customers.',
+                                        'No products yet. You can still save this customer and assign a product later.',
                                         style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w600,
@@ -541,43 +511,32 @@ class _AddEditCustomerScreenState
                               );
                             }
 
-                            if (_selectedProductId == null) {
-                              final preferred = products.firstWhere(
-                                (p) => p.defaultProduct,
-                                orElse: () => products.first,
-                              );
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                if (mounted && _selectedProductId == null) {
-                                  setState(() {
-                                    _selectedProductId = preferred.id;
-                                    if (_rateCtrl.text.trim().isEmpty) {
-                                      _rateCtrl.text = '${preferred.rate}';
-                                    }
-                                  });
-                                }
-                              });
-                            }
-
                             final selected = products
                                 .where((p) => p.id == _selectedProductId)
                                 .firstOrNull;
-                            return McDropdownField<VendorProduct>(
-                              hintText: 'Select product',
+                            return McDropdownField<VendorProduct?>(
+                              hintText: 'Select product (optional)',
                               prefixIcon: Icons.inventory_2_outlined,
                               value: selected,
-                              validator: (v) =>
-                                  v == null ? 'Please select a product' : null,
-                              items: products
-                                  .map((p) => DropdownMenuItem(
-                                        value: p,
-                                        child: Text('${p.name} (₹${p.rate})'),
-                                      ))
-                                  .toList(),
+                              items: [
+                                const DropdownMenuItem<VendorProduct?>(
+                                  value: null,
+                                  child: Text('None (Assign later)'),
+                                ),
+                                ...products.map(
+                                  (p) => DropdownMenuItem<VendorProduct?>(
+                                    value: p,
+                                    child: Text('${p.name} (₹${p.rate})'),
+                                  ),
+                                ),
+                              ],
                               onChanged: (p) {
                                 setState(() {
                                   _selectedProductId = p?.id;
                                   if (p != null) {
                                     _rateCtrl.text = '${p.rate}';
+                                  } else {
+                                    _rateCtrl.clear();
                                   }
                                 });
                               },
