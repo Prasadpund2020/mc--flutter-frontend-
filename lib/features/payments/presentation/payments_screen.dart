@@ -606,7 +606,7 @@ class _CollectPaymentSheetState extends ConsumerState<_CollectPaymentSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         AppSpacing.xl,
-        AppSpacing.xl,
+        AppSpacing.md,
         AppSpacing.xl,
         MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
       ),
@@ -615,13 +615,11 @@ class _CollectPaymentSheetState extends ConsumerState<_CollectPaymentSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              widget.existing != null
-                  ? 'Edit Payment • ${widget.customerName}'
-                  : 'Collect Payment • ${widget.customerName}',
-              style: Theme.of(context).textTheme.titleLarge,
+            McSheetHeader(
+              title: widget.existing != null ? 'Edit Payment' : 'Collect Payment',
+              subtitle: widget.customerName,
+              icon: Icons.payments_outlined,
             ),
-            const SizedBox(height: AppSpacing.md),
             McTextField(
               labelText: 'Amount (₹)',
               hintText: 'Enter amount received',

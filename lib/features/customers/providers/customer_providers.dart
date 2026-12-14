@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/network/api_response.dart';
 import '../../assets_tracking/providers/asset_providers.dart';
 import '../data/models/customer_models.dart';
 import '../data/repositories/customer_repository.dart';
@@ -25,6 +26,40 @@ class CustomerFilter {
   int get hashCode => Object.hash(search, eventCustomer, status);
 }
 
+class CustomerPageQuery {
+  const CustomerPageQuery({
+    required this.filter,
+    this.page = 1,
+    this.perPage = 50,
+  });
+
+  final CustomerFilter filter;
+  final int page;
+  final int perPage;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CustomerPageQuery &&
+      other.filter == filter &&
+      other.page == page &&
+      other.perPage == perPage;
+
+  @override
+  int get hashCode => Object.hash(filter, page, perPage);
+}
+
+final customersPageProvider = FutureProvider.family<
+    ({List<CustomerItem> items, PaginationMeta? meta}),
+    CustomerPageQuery>((ref, query) {
+  return ref.watch(customerRepositoryProvider).listCustomers(
+        page: query.page,
+        perPage: query.perPage,
+        search: query.filter.search,
+        eventCustomer: query.filter.eventCustomer,
+        status: query.filter.status,
+      );
+});
+
 final customersListProvider =
     FutureProvider.family<List<CustomerItem>, CustomerFilter>(
         (ref, filter) async {
@@ -38,12 +73,22 @@ final customersListProvider =
 
 final allActiveCustomersProvider =
     FutureProvider<List<CustomerItem>>((ref) async {
-  final result = await ref.watch(customerRepositoryProvider).listCustomers(
-        perPage: 200,
-        eventCustomer: 'all',
-        status: 'active',
-      );
-  return result.items;
+  final repo = ref.watch(customerRepositoryProvider);
+  final all = <CustomerItem>[];
+  var page = 1;
+  while (true) {
+    final result = await repo.listCustomers(
+      page: page,
+      perPage: 200,
+      eventCustomer: 'all',
+      status: 'active',
+    );
+    all.addAll(result.items);
+    final totalPages = result.meta?.totalPages ?? 1;
+    if (page >= totalPages || result.items.isEmpty) break;
+    page++;
+  }
+  return all;
 });
 
 final customerDetailProvider =
@@ -113,6 +158,7 @@ class CustomerController extends Notifier<AsyncValue<void>> {
         productId: productId,
       );
       ref.invalidate(customersListProvider);
+      ref.invalidate(customersPageProvider);
       ref.invalidate(allActiveCustomersProvider);
       ref.invalidate(depositsListProvider);
       ref.invalidate(dispensersListProvider);
@@ -156,6 +202,7 @@ class CustomerController extends Notifier<AsyncValue<void>> {
           gst: gst,
         );
         ref.invalidate(customersListProvider);
+        ref.invalidate(customersPageProvider);
         ref.invalidate(customerDetailProvider(customerId));
         ref.invalidate(depositsListProvider);
         ref.invalidate(dispensersListProvider);
@@ -168,6 +215,7 @@ class CustomerController extends Notifier<AsyncValue<void>> {
       _run(() async {
         await _repo.updateStatus(customerId: customerId, status: status);
         ref.invalidate(customersListProvider);
+        ref.invalidate(customersPageProvider);
         ref.invalidate(customerDetailProvider(customerId));
         ref.invalidate(depositsListProvider);
         ref.invalidate(dispensersListProvider);
@@ -216,6 +264,7 @@ class CustomerController extends Notifier<AsyncValue<void>> {
       _run(() async {
         await _repo.moveCustomerPosition(customerId, position: position);
         ref.invalidate(customersListProvider);
+        ref.invalidate(customersPageProvider);
         ref.invalidate(allActiveCustomersProvider);
       });
 

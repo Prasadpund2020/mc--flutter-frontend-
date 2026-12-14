@@ -142,25 +142,13 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                _isEdit
+              McSheetHeader(
+                title: _isEdit
                     ? 'Edit Product'
                     : l10n.tr('add_product_190', defaultValue: 'Add Product'),
-                style: Theme.of(context).textTheme.titleLarge,
-                textAlign: TextAlign.center,
+                subtitle: 'Set unit, rate & stock tracking',
+                icon: Icons.inventory_2_outlined,
               ),
-              const SizedBox(height: AppSpacing.lg),
               unitsAsync.when(
                 data: (units) {
                   final activeUnit =

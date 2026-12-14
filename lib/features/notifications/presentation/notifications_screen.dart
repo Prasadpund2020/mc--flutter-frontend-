@@ -10,6 +10,7 @@ import '../../auth/providers/auth_providers.dart';
 import '../../customers/data/models/customer_models.dart';
 import '../../customers/providers/customer_providers.dart';
 import '../data/models/notification_models.dart';
+import '../data/repositories/notification_repository.dart';
 import '../providers/notification_providers.dart';
 
 /// Notifications Inbox, Compose, Cleanup & Messaging Diagnostics screen replacing `notification.html`.
@@ -24,6 +25,46 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   final _searchController = TextEditingController();
   String? _typeFilter;
+  final List<NotificationItem> _extraNotifications = [];
+  int _loadedPage = 1;
+  bool _loadingMore = false;
+  String? _lastTypeFilter;
+
+  void _resetPagination() {
+    _extraNotifications.clear();
+    _loadedPage = 1;
+    _loadingMore = false;
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final nextPage = _loadedPage + 1;
+      final res =
+          await ref.read(notificationRepositoryProvider).listNotifications(
+                type: _typeFilter,
+                page: nextPage,
+                limit: 50,
+              );
+      if (!mounted) return;
+      final existingIds = _extraNotifications.map((n) => n.id).toSet();
+      setState(() {
+        _extraNotifications.addAll(
+          res.items.where((n) => !existingIds.contains(n.id)),
+        );
+        _loadedPage = nextPage;
+      });
+    } catch (err) {
+      if (mounted) {
+        McToast.showError(context, extractErrorMessage(err));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loadingMore = false);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -111,6 +152,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(sessionProvider).role;
+    if (_lastTypeFilter != _typeFilter) {
+      _lastTypeFilter = _typeFilter;
+      _resetPagination();
+    }
     final listAsync = ref.watch(notificationsListProvider(_typeFilter));
     final loadedItems = listAsync.value?.items;
     if (loadedItems != null && loadedItems.isNotEmpty) {
@@ -214,23 +259,36 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () async => ref.invalidate(notificationsListProvider),
+              onRefresh: () async {
+                setState(_resetPagination);
+                ref.invalidate(notificationsListProvider);
+              },
               child: listAsync.when(
                 loading: () =>
                     const McLoadingShimmer(itemCount: 4, itemHeight: 84),
                 error: (err, _) => McErrorView(
                   message: extractErrorMessage(err),
-                  onRetry: () => ref.invalidate(notificationsListProvider),
+                  onRetry: () {
+                    setState(_resetPagination);
+                    ref.invalidate(notificationsListProvider);
+                  },
                 ),
                 data: (res) {
-                  final items = res.items.where((n) {
+                  final page1Ids = res.items.map((n) => n.id).toSet();
+                  final allRaw = [
+                    ...res.items,
+                    ..._extraNotifications
+                        .where((n) => !page1Ids.contains(n.id)),
+                  ];
+                  final hasMore = allRaw.length < res.total;
+                  final items = allRaw.where((n) {
                     if (q.isEmpty) return true;
                     return n.title.toLowerCase().contains(q) ||
                         n.text.toLowerCase().contains(q) ||
                         (n.customerName?.toLowerCase().contains(q) ?? false);
                   }).toList();
 
-                  if (items.isEmpty) {
+                  if (items.isEmpty && !hasMore) {
                     return const McEmptyState(
                       title: 'No notifications yet',
                       subtitle:
@@ -246,8 +304,16 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                       AppSpacing.lg,
                       AppSpacing.xxl,
                     ),
-                    itemCount: items.length,
+                    itemCount: items.length + (hasMore ? 1 : 0),
                     itemBuilder: (context, idx) {
+                      if (idx >= items.length) {
+                        return McLoadMoreFooter(
+                          loadedCount: allRaw.length,
+                          totalCount: res.total,
+                          isLoading: _loadingMore,
+                          onLoadMore: _loadMore,
+                        );
+                      }
                       final item = items[idx];
                       final (icon, color, bg) = switch (item.type) {
                         'wallet' => (

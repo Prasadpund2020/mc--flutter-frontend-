@@ -13,9 +13,36 @@ import '../../auth/providers/auth_providers.dart';
 import '../../customers/data/models/customer_models.dart';
 import '../../customers/presentation/qr_scanner_screen.dart';
 import '../../customers/providers/customer_providers.dart';
+import '../../payments/providers/payment_providers.dart';
 import '../data/models/card_models.dart';
 import '../providers/card_providers.dart';
 import 'customer_monthly_card_screen.dart';
+
+/// Opens the Quick Delivery Entry bottom sheet (optionally pre-filled from an order).
+Future<bool?> showQuickEntrySheet(
+  BuildContext context, {
+  required CustomerItem customer,
+  required DateTime initialDate,
+  int? initialProductId,
+  num? initialPurchaseQty,
+}) {
+  return showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AppSpacing.radiusLg + 4),
+      ),
+    ),
+    builder: (ctx) => _QuickEntrySheet(
+      customer: customer,
+      initialDate: initialDate,
+      initialProductId: initialProductId,
+      initialPurchaseQty: initialPurchaseQty,
+    ),
+  );
+}
 
 enum _CardSortField { sold, empty, balance, pendingPay }
 
@@ -96,19 +123,10 @@ class _DailyEntriesScreenState extends ConsumerState<DailyEntriesScreen> {
   Future<void> _openQuickEntrySheet({
     required CustomerItem customer,
   }) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppSpacing.radiusLg + 4),
-        ),
-      ),
-      builder: (ctx) => _QuickEntrySheet(
-        customer: customer,
-        initialDate: _selectedDate,
-      ),
+    final saved = await showQuickEntrySheet(
+      context,
+      customer: customer,
+      initialDate: _selectedDate,
     );
 
     if (saved == true && mounted) {
@@ -815,20 +833,32 @@ class _QuickEntrySheet extends ConsumerStatefulWidget {
   const _QuickEntrySheet({
     required this.customer,
     required this.initialDate,
+    this.initialProductId,
+    this.initialPurchaseQty,
   });
 
   final CustomerItem customer;
   final DateTime initialDate;
+  final int? initialProductId;
+  final num? initialPurchaseQty;
 
   @override
   ConsumerState<_QuickEntrySheet> createState() => _QuickEntrySheetState();
 }
 
 class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
-  final _soldController = TextEditingController(text: '1');
+  late final TextEditingController _soldController = TextEditingController(
+    text: () {
+      final qty = widget.initialPurchaseQty;
+      if (qty == null || qty <= 0) return '1';
+      return qty % 1 == 0 ? '${qty.toInt()}' : '$qty';
+    }(),
+  );
   final _emptyController = TextEditingController(text: '0');
-  late final TextEditingController _balanceController =
-      TextEditingController(text: '${widget.customer.balanceCan + 1}');
+  final _paymentController = TextEditingController();
+  late final TextEditingController _balanceController = TextEditingController(
+    text: '${widget.customer.balanceCan + (widget.initialPurchaseQty?.toInt() ?? 1)}',
+  );
 
   CustomerProductAssignment? _selectedProduct;
   late DateTime _selectedDate = widget.initialDate;
@@ -841,6 +871,7 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
   void dispose() {
     _soldController.dispose();
     _emptyController.dispose();
+    _paymentController.dispose();
     _balanceController.dispose();
     super.dispose();
   }
@@ -895,6 +926,13 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
       return;
     }
 
+    final rawPay = _paymentController.text.trim();
+    final paymentAmt = rawPay.isEmpty ? 0 : (num.tryParse(rawPay) ?? -1);
+    if (paymentAmt < 0) {
+      McToast.showError(context, 'Enter valid payment amount');
+      return;
+    }
+
     final saved = await ref.read(cardControllerProvider.notifier).createCardEntry(
           customerId: customer.customerId,
           productId: activeProduct.productId,
@@ -915,6 +953,26 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
       return;
     }
 
+    if (paymentAmt > 0) {
+      final paySaved =
+          await ref.read(paymentControllerProvider.notifier).recordPayment(
+                customerId: customer.customerId,
+                amount: paymentAmt,
+                date: _isoDate,
+                paymentMode: 'cash',
+              );
+      if (!mounted) return;
+      if (paySaved == null) {
+        final payErr = ref.read(paymentControllerProvider).error;
+        McToast.showError(
+          context,
+          payErr != null
+              ? 'Entry saved, but payment failed: ${extractErrorMessage(payErr)}'
+              : 'Entry saved, but payment could not be recorded',
+        );
+      }
+    }
+
     final contact = customer.contact ?? '';
     if (_shareOnWhatsApp && contact.isNotEmpty) {
       final msg =
@@ -922,7 +980,9 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
           'Product: ${activeProduct.productName}\n'
           'Sold: ${saved.purchaseCan.toStringAsFixed(saved.purchaseCan % 1 == 0 ? 0 : 1)}\n'
           '${saved.returnable ? 'Empty Returned: ${saved.emptyCan}\nBottle Balance: ${saved.balanceCan}\n' : ''}'
-          'Amount: ${Formatters.currency(saved.amount)}\n- Monthly Cards';
+          'Amount: ${Formatters.currency(saved.amount)}'
+          '${paymentAmt > 0 ? '\nPaid: ${Formatters.currency(paymentAmt)}' : ''}\n'
+          '- Monthly Cards';
       await ref.read(launcherServiceProvider).openWhatsApp(
             phoneDigits: contact,
             message: msg,
@@ -936,7 +996,8 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = ref.watch(l10nProvider);
-    final isSubmitting = ref.watch(cardControllerProvider).isLoading;
+    final isSubmitting = ref.watch(cardControllerProvider).isLoading ||
+        ref.watch(paymentControllerProvider).isLoading;
     final customer = widget.customer;
 
     final productsAsync =
@@ -946,10 +1007,12 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
 
     CustomerProductAssignment? activeProduct;
     if (customerProducts.isNotEmpty) {
-      final idx = _selectedProduct == null
+      final targetProductId =
+          _selectedProduct?.productId ?? widget.initialProductId;
+      final idx = targetProductId == null
           ? -1
           : customerProducts.indexWhere(
-              (p) => p.productId == _selectedProduct!.productId,
+              (p) => p.productId == targetProductId,
             );
       activeProduct = idx >= 0
           ? customerProducts[idx]
@@ -999,56 +1062,48 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+              McSheetHeader(
+                title: 'Add Delivery Entry',
+                subtitle: [
+                  customer.name,
+                  if (customer.contact != null && customer.contact!.isNotEmpty)
+                    customer.contact!,
+                ].join(' • '),
+                leading: CircleAvatar(
+                  radius: 20,
+                  backgroundColor: AppColors.skyTint,
+                  child: Text(
+                    Formatters.initials(customer.name),
+                    style: const TextStyle(
+                      color: AppColors.primaryBlue,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                trailing: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    context.push(
+                      '${RouteNames.customerCardsPath}?id=${customer.customerId}',
+                    );
+                  },
+                  icon: const Icon(Icons.credit_card_rounded, size: 15),
+                  label: const Text('Card'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: AppColors.primaryBlue,
+                    backgroundColor: AppColors.skyTint,
+                    side: BorderSide(
+                      color: AppColors.primaryBlue.withValues(alpha: 0.35),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: AppColors.skyTint,
-                    child: Text(
-                      Formatters.initials(customer.name),
-                      style: const TextStyle(
-                        color: AppColors.primaryBlue,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm + 2),
-                  Expanded(
-                    child: Text(
-                      customer.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.controlNavy,
-                          ),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      context.push(
-                        '${RouteNames.customerCardsPath}?id=${customer.customerId}',
-                      );
-                    },
-                    icon: const Icon(Icons.calendar_view_month_rounded, size: 16),
-                    label: const Text('Monthly Card'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
               McDateField(
                 label: l10n.tr('date', defaultValue: 'Date'),
                 selectedDate: _selectedDate,
@@ -1177,6 +1232,18 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
                   ),
                 ),
               ],
+              const SizedBox(height: AppSpacing.md),
+              McTextField(
+                controller: _paymentController,
+                hintText: l10n.tr(
+                  'payment_received_optional',
+                  defaultValue: 'Payment Received (Optional)',
+                ),
+                prefixIcon: Icons.currency_rupee_rounded,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+              ),
               const SizedBox(height: AppSpacing.sm),
               InkWell(
                 onTap: () => setState(() => _shareOnWhatsApp = !_shareOnWhatsApp),

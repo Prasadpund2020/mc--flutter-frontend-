@@ -65,9 +65,7 @@ final appDrawerBuilderProvider = Provider<
           .read(launcherServiceProvider)
           .callPhone(AppConstants.supportPhone),
       onProfileTap: () => afterDrawerClose(
-        () => GoRouter.maybeOf(context)?.push(
-          isVendor ? RouteNames.editProfilePath : RouteNames.changePasswordPath,
-        ),
+        () => GoRouter.maybeOf(context)?.push(RouteNames.editProfilePath),
       ),
       items: [
         McDrawerItem(

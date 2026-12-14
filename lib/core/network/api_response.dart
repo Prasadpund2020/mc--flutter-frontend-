@@ -43,7 +43,10 @@ class PaginationMeta {
     return PaginationMeta(
       total: (json['total'] as num?)?.toInt() ?? 0,
       page: (json['page'] as num?)?.toInt() ?? 1,
-      limit: (json['limit'] as num?)?.toInt() ?? 20,
+      limit:
+          (json['limit'] as num?)?.toInt() ??
+          (json['perPage'] as num?)?.toInt() ??
+          20,
       totalPages: (json['totalPages'] as num?)?.toInt() ?? 1,
     );
   }

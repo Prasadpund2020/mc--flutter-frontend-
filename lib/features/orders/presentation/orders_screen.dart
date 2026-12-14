@@ -7,11 +7,14 @@ import '../../../core/services/launcher_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
+import '../../cards/presentation/daily_entries_screen.dart';
+import '../../cards/providers/card_providers.dart';
 import '../../customers/data/models/customer_models.dart';
 import '../../customers/providers/customer_providers.dart';
 import '../../products/data/models/product_models.dart';
 import '../../products/providers/product_providers.dart';
 import '../data/models/order_models.dart';
+import '../data/repositories/order_repository.dart';
 import '../providers/order_providers.dart';
 
 /// Upcoming & Past Orders screen replacing `myorders.html` & `past_order.html`.
@@ -28,6 +31,46 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   final _searchController = TextEditingController();
   late int _modeIndex;
   String? _statusFilter;
+  final List<OrderItem> _extraOrders = [];
+  int _loadedPage = 1;
+  bool _loadingMore = false;
+  OrderFilter? _lastFilter;
+
+  void _resetPagination() {
+    _extraOrders.clear();
+    _loadedPage = 1;
+    _loadingMore = false;
+  }
+
+  Future<void> _loadMore(OrderFilter filter, int totalCount) async {
+    if (_loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final nextPage = _loadedPage + 1;
+      final res = await ref.read(orderRepositoryProvider).listOrders(
+            mode: filter.mode,
+            status: filter.status,
+            page: nextPage,
+            limit: 50,
+          );
+      if (!mounted) return;
+      final existingIds = _extraOrders.map((o) => o.id).toSet();
+      setState(() {
+        _extraOrders.addAll(
+          res.items.where((o) => !existingIds.contains(o.id)),
+        );
+        _loadedPage = nextPage;
+      });
+    } catch (err) {
+      if (mounted) {
+        McToast.showError(context, extractErrorMessage(err));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loadingMore = false);
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -100,6 +143,39 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
           ref.read(orderControllerProvider).error ?? 'Order action failed',
         ),
       );
+    }
+  }
+
+  Future<void> _addEntryFromOrder(OrderItem item) async {
+    final activeCustomers =
+        ref.read(allActiveCustomersProvider).value ?? const <CustomerItem>[];
+    final customer = activeCustomers.firstWhere(
+      (c) => c.customerId == item.customerId,
+      orElse: () => CustomerItem(
+        customerId: item.customerId,
+        vendorId: item.vendorId,
+        name: item.customerName.isNotEmpty
+            ? item.customerName
+            : 'Customer #${item.customerId}',
+        contact: item.customerContact,
+        address: item.address,
+      ),
+    );
+    final orderDate = DateTime.tryParse(item.date) ?? DateTime.now();
+
+    final saved = await showQuickEntrySheet(
+      context,
+      customer: customer,
+      initialDate: orderDate,
+      initialProductId: item.productId > 0 ? item.productId : null,
+      initialPurchaseQty: item.qty > 0 ? item.qty : null,
+    );
+
+    if (saved == true && mounted) {
+      ref.invalidate(ordersListProvider);
+      ref.invalidate(dailyCardsProvider);
+      ref.invalidate(allActiveCustomersProvider);
+      McToast.showSuccess(context, 'Delivery entry saved & order completed');
     }
   }
 
@@ -255,7 +331,18 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
                 children: [
-                  if (item.permissions.canComplete)
+                  if (item.permissions.canComplete) ...[
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primaryBlue,
+                      ),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _addEntryFromOrder(item);
+                      },
+                      icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                      label: const Text('Add Entry'),
+                    ),
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.activeGreen,
@@ -267,6 +354,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                       icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
                       label: const Text('Complete'),
                     ),
+                  ],
                   if (item.permissions.canPostpone)
                     OutlinedButton.icon(
                       onPressed: () {
@@ -317,11 +405,12 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ordersAsync = ref.watch(
-      ordersListProvider(
-        OrderFilter(mode: _modeParam, status: _statusFilter),
-      ),
-    );
+    final filter = OrderFilter(mode: _modeParam, status: _statusFilter);
+    if (_lastFilter != filter) {
+      _lastFilter = filter;
+      _resetPagination();
+    }
+    final ordersAsync = ref.watch(ordersListProvider(filter));
 
     final query = _searchController.text.trim().toLowerCase();
 
@@ -394,16 +483,28 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
           ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () async => ref.invalidate(ordersListProvider),
+              onRefresh: () async {
+                setState(_resetPagination);
+                ref.invalidate(ordersListProvider);
+              },
               child: ordersAsync.when(
                 loading: () =>
                     const McLoadingShimmer(itemCount: 4, itemHeight: 112),
                 error: (err, _) => McErrorView(
                   message: extractErrorMessage(err),
-                  onRetry: () => ref.invalidate(ordersListProvider),
+                  onRetry: () {
+                    setState(_resetPagination);
+                    ref.invalidate(ordersListProvider);
+                  },
                 ),
                 data: (res) {
-                  final items = res.items.where((o) {
+                  final page1Ids = res.items.map((o) => o.id).toSet();
+                  final allRaw = [
+                    ...res.items,
+                    ..._extraOrders.where((o) => !page1Ids.contains(o.id)),
+                  ];
+                  final hasMore = allRaw.length < res.total;
+                  final items = allRaw.where((o) {
                     if (query.isEmpty) return true;
                     return o.customerName.toLowerCase().contains(query) ||
                         o.productName.toLowerCase().contains(query) ||
@@ -411,7 +512,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                         o.address.toLowerCase().contains(query);
                   }).toList();
 
-                  if (items.isEmpty) {
+                  if (items.isEmpty && !hasMore) {
                     return McEmptyState(
                       title: 'No orders found',
                       subtitle: 'Tap + in the top bar to place a new jar order.',
@@ -428,8 +529,16 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                       AppSpacing.lg,
                       AppSpacing.xxl,
                     ),
-                    itemCount: items.length,
+                    itemCount: items.length + (hasMore ? 1 : 0),
                     itemBuilder: (context, idx) {
+                      if (idx >= items.length) {
+                        return McLoadMoreFooter(
+                          loadedCount: allRaw.length,
+                          totalCount: res.total,
+                          isLoading: _loadingMore,
+                          onLoadMore: () => _loadMore(filter, res.total),
+                        );
+                      }
                       final item = items[idx];
                       return Card(
                         margin: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -488,7 +597,17 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                                   Wrap(
                                     spacing: AppSpacing.xs,
                                     children: [
-                                      if (item.permissions.canComplete)
+                                      if (item.permissions.canComplete) ...[
+                                        ActionChip(
+                                          avatar: const Icon(
+                                            Icons.add_circle_outline_rounded,
+                                            size: 16,
+                                            color: AppColors.primaryBlue,
+                                          ),
+                                          label: const Text('Add Entry'),
+                                          onPressed: () =>
+                                              _addEntryFromOrder(item),
+                                        ),
                                         ActionChip(
                                           avatar: const Icon(
                                             Icons.check_rounded,
@@ -498,6 +617,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                                           label: const Text('Complete'),
                                           onPressed: () => _completeOrder(item),
                                         ),
+                                      ],
                                       if (item.permissions.canPostpone)
                                         ActionChip(
                                           avatar: const Icon(
@@ -730,7 +850,7 @@ class _OrderFormSheetState extends ConsumerState<OrderFormSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         AppSpacing.xl,
-        AppSpacing.xl,
+        AppSpacing.md,
         AppSpacing.xl,
         MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
       ),
@@ -739,11 +859,11 @@ class _OrderFormSheetState extends ConsumerState<OrderFormSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              widget.existing != null ? 'Edit Order' : 'Add New Order',
-              style: Theme.of(context).textTheme.titleLarge,
+            McSheetHeader(
+              title: widget.existing != null ? 'Edit Order' : 'Add New Order',
+              subtitle: 'Schedule jar or bottle delivery',
+              icon: Icons.shopping_bag_outlined,
             ),
-            const SizedBox(height: AppSpacing.md),
             if (role != AppUserRole.customer && widget.existing == null) ...[
               McDropdownField<CustomerItem>(
                 hintText: 'Select Customer',

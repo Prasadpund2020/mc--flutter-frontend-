@@ -7,11 +7,14 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../app/config/app_config.dart';
 import '../../../app/router/route_names.dart';
+import '../../../app/router/session_notifier.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/localization/app_localizations.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/mc_widgets.dart';
+import '../../auth/data/models/auth_models.dart';
 import '../../auth/data/models/geo_models.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../data/models/vendor_profile_models.dart';
@@ -139,9 +142,56 @@ class EditProfileScreen extends ConsumerWidget {
     );
   }
 
+  List<Widget> _buildCommonAccountTiles(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) {
+    return [
+      _ProfileMenuTile(
+        icon: Icons.lock_reset_rounded,
+        title: l10n.tr(
+          'update_password_title',
+          defaultValue: 'Update Password',
+        ),
+        subtitle: 'Change your account password',
+        onTap: () => context.push(RouteNames.changePasswordPath),
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      _ProfileMenuTile(
+        icon: Icons.support_agent_rounded,
+        title: 'Help & Support',
+        subtitle: 'Contact support or submit a query',
+        onTap: () => context.push(RouteNames.helpSupportPath),
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      _ProfileMenuTile(
+        icon: Icons.system_update_rounded,
+        title: 'Check for App Updates',
+        subtitle: 'Configure when app is live on Play Store',
+        onTap: () => McToast.showInfo(
+          context,
+          'Play Store update check will be configured once published.',
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = ref.watch(l10nProvider);
+    final session = ref.watch(sessionProvider);
+
+    if (session.role != AppUserRole.vendor) {
+      return McScaffold(
+        title: l10n.tr('profile', defaultValue: 'Profile'),
+        body: _MemberProfileHub(
+          user: session.user,
+          role: session.role,
+          commonTiles: _buildCommonAccountTiles(context, l10n),
+        ),
+      );
+    }
+
     final profileAsync = ref.watch(vendorProfileProvider);
     final actionState = ref.watch(vendorSettingsControllerProvider);
 
@@ -273,36 +323,241 @@ class EditProfileScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
-                _ProfileMenuTile(
-                  icon: Icons.lock_reset_rounded,
-                  title: l10n.tr(
-                    'update_password_title',
-                    defaultValue: 'Update Password',
-                  ),
-                  subtitle: 'Change your account password',
-                  onTap: () => context.push(RouteNames.changePasswordPath),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                _ProfileMenuTile(
-                  icon: Icons.support_agent_rounded,
-                  title: 'Help & Support',
-                  subtitle: 'Contact support or submit a query',
-                  onTap: () => context.push(RouteNames.helpSupportPath),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                _ProfileMenuTile(
-                  icon: Icons.system_update_rounded,
-                  title: 'Check for App Updates',
-                  subtitle: 'Configure when app is live on Play Store',
-                  onTap: () => McToast.showInfo(
-                    context,
-                    'Play Store update check will be configured once published.',
-                  ),
-                ),
+                ..._buildCommonAccountTiles(context, l10n),
               ],
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _MemberProfileHub extends StatelessWidget {
+  const _MemberProfileHub({
+    required this.user,
+    required this.role,
+    required this.commonTiles,
+  });
+
+  final AuthUser? user;
+  final AppUserRole role;
+  final List<Widget> commonTiles;
+
+  String get _roleLabel =>
+      role == AppUserRole.driver ? 'Driver Account' : 'Customer Account';
+
+  @override
+  Widget build(BuildContext context) {
+    final displayName =
+        (user?.name.trim().isNotEmpty ?? false) ? user!.name.trim() : _roleLabel;
+    final phone = (user?.contact ?? '').trim();
+    final phoneDisplay = phone.isEmpty
+        ? ''
+        : '+${user?.contactCode ?? 91} $phone';
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: 40,
+                    backgroundColor: AppColors.skyTint,
+                    child: Text(
+                      Formatters.initials(displayName),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryBlue,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    displayName,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.skyTint,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      _roleLabel,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primaryBlue,
+                      ),
+                    ),
+                  ),
+                  if (phoneDisplay.isNotEmpty ||
+                      (user?.email?.trim().isNotEmpty ?? false)) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      [
+                        if (phoneDisplay.isNotEmpty) phoneDisplay,
+                        if (user?.email?.trim().isNotEmpty ?? false)
+                          user!.email!.trim(),
+                      ].join(' • '),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.mutedText,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _ProfileMenuTile(
+            icon: Icons.person_outline_rounded,
+            title: 'Profile Details',
+            subtitle: 'View your name, phone, email & account info',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => _MemberProfileDetailsScreen(
+                  user: user,
+                  role: role,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          ...commonTiles,
+        ],
+      ),
+    );
+  }
+}
+
+class _MemberProfileDetailsScreen extends StatelessWidget {
+  const _MemberProfileDetailsScreen({
+    required this.user,
+    required this.role,
+  });
+
+  final AuthUser? user;
+  final AppUserRole role;
+
+  @override
+  Widget build(BuildContext context) {
+    final roleLabel = role == AppUserRole.driver ? 'Driver' : 'Customer';
+    final phone = (user?.contact ?? '').trim();
+    final phoneDisplay =
+        phone.isEmpty ? '-' : '+${user?.contactCode ?? 91} $phone';
+    final email = (user?.email ?? '').trim();
+    final accountId = role == AppUserRole.driver
+        ? (user?.driverId ?? user?.id)
+        : (user?.customerId ?? user?.id);
+
+    return McScaffold(
+      title: 'Profile Details',
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _InfoRow(label: 'Name', value: user?.name ?? '-'),
+                _InfoRow(label: 'Role', value: roleLabel),
+                _InfoRow(label: 'Phone', value: phoneDisplay),
+                _InfoRow(
+                  label: 'Email',
+                  value: email.isEmpty ? '-' : email,
+                ),
+                if (accountId != null)
+                  _InfoRow(label: '$roleLabel ID', value: '$accountId'),
+                if (user?.vendorId != null)
+                  _InfoRow(label: 'Vendor ID', value: '${user!.vendorId}'),
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: AppColors.skyTint,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 18,
+                        color: AppColors.primaryBlue,
+                      ),
+                      SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          'Profile details are managed by your vendor. Contact your vendor to update name or phone.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.controlNavy,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs + 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.mutedText,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppColors.controlNavy,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

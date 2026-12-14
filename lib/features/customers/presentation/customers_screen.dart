@@ -10,6 +10,7 @@ import '../../../core/localization/app_localizations.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../data/models/customer_models.dart';
+import '../data/repositories/customer_repository.dart';
 import '../providers/customer_providers.dart';
 import 'qr_scanner_screen.dart';
 
@@ -25,6 +26,47 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   final _searchCtrl = TextEditingController();
   int _typeTab = 0; // 0 = Regular, 1 = Event Organiser, 2 = Suspended
   String _search = '';
+  final List<CustomerItem> _extraCustomers = [];
+  int _loadedPage = 1;
+  bool _loadingMore = false;
+  CustomerFilter? _lastFilter;
+
+  void _resetPagination() {
+    _extraCustomers.clear();
+    _loadedPage = 1;
+    _loadingMore = false;
+  }
+
+  Future<void> _loadMore(CustomerFilter filter, int totalPages) async {
+    if (_loadingMore || _loadedPage >= totalPages) return;
+    setState(() => _loadingMore = true);
+    try {
+      final nextPage = _loadedPage + 1;
+      final res = await ref.read(customerRepositoryProvider).listCustomers(
+            page: nextPage,
+            perPage: 50,
+            search: filter.search,
+            eventCustomer: filter.eventCustomer,
+            status: filter.status,
+          );
+      if (!mounted || filter != _filter) return;
+      final existingIds = _extraCustomers.map((c) => c.customerId).toSet();
+      setState(() {
+        _extraCustomers.addAll(
+          res.items.where((c) => !existingIds.contains(c.customerId)),
+        );
+        _loadedPage = nextPage;
+      });
+    } catch (err) {
+      if (mounted) {
+        McToast.showError(context, extractErrorMessage(err));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loadingMore = false);
+      }
+    }
+  }
 
   CustomerFilter get _filter => switch (_typeTab) {
         1 => CustomerFilter(
@@ -101,7 +143,12 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     final l10n = ref.watch(l10nProvider);
     final role = ref.watch(sessionProvider).role;
     final filter = _filter;
-    final customersAsync = ref.watch(customersListProvider(filter));
+    if (_lastFilter != filter) {
+      _lastFilter = filter;
+      _resetPagination();
+    }
+    final pageQuery = CustomerPageQuery(filter: filter);
+    final customersAsync = ref.watch(customersPageProvider(pageQuery));
 
     return Column(
       children: [
@@ -181,9 +228,24 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
             loading: () => const McLoadingShimmer(itemCount: 6, itemHeight: 74),
             error: (err, _) => McErrorView(
               message: extractErrorMessage(err),
-              onRetry: () => ref.invalidate(customersListProvider(filter)),
+              onRetry: () {
+                _resetPagination();
+                ref.invalidate(customersPageProvider(pageQuery));
+              },
             ),
-            data: (customers) {
+            data: (pageResult) {
+              final page1Ids =
+                  pageResult.items.map((c) => c.customerId).toSet();
+              final customers = [
+                ...pageResult.items,
+                ..._extraCustomers.where(
+                  (c) => !page1Ids.contains(c.customerId),
+                ),
+              ];
+              final total = pageResult.meta?.total ?? customers.length;
+              final totalPages = pageResult.meta?.totalPages ?? 1;
+              final hasMore = _loadedPage < totalPages;
+
               if (customers.isEmpty) {
                 return McEmptyState(
                   icon: Icons.groups_outlined,
@@ -206,8 +268,10 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
               }
 
               return RefreshIndicator(
-                onRefresh: () =>
-                    ref.refresh(customersListProvider(filter).future),
+                onRefresh: () {
+                  setState(_resetPagination);
+                  return ref.refresh(customersPageProvider(pageQuery).future);
+                },
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.lg,
@@ -215,10 +279,20 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                     AppSpacing.lg,
                     AppSpacing.xl,
                   ),
-                  itemCount: customers.length,
+                  itemCount: customers.length + (hasMore ? 1 : 0),
                   separatorBuilder: (_, _) =>
                       const SizedBox(height: AppSpacing.sm),
                   itemBuilder: (context, index) {
+                    if (index >= customers.length) {
+                      return McLoadMoreFooter(
+                        loadedCount: customers.length,
+                        totalCount: total,
+                        isLoading: _loadingMore,
+                        label: l10n.tr('load_more', defaultValue: 'Load More'),
+                        onLoadMore: () => _loadMore(filter, totalPages),
+                      );
+                    }
+
                     final customer = customers[index];
                     final canReorder =
                         role == AppUserRole.vendor && _search.trim().isEmpty;
@@ -231,7 +305,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                           ? () => _moveCustomerPositionDialog(
                                 customer,
                                 index + 1,
-                                customers.length,
+                                total,
                               )
                           : null,
                       onTap: () => context.push(

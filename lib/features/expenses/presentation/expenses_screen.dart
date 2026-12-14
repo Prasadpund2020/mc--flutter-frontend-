@@ -6,6 +6,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../data/models/expense_models.dart';
+import '../data/repositories/expense_repository.dart';
 import '../providers/expense_providers.dart';
 
 /// Vendor Expenses screen replacing `expenses.html`.
@@ -19,6 +20,46 @@ class ExpensesScreen extends ConsumerStatefulWidget {
 class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   final _searchController = TextEditingController();
   String? _selectedType;
+  final List<ExpenseItem> _extraExpenses = [];
+  int _loadedPage = 1;
+  bool _loadingMore = false;
+  ExpenseFilter? _lastFilter;
+
+  void _resetPagination() {
+    _extraExpenses.clear();
+    _loadedPage = 1;
+    _loadingMore = false;
+  }
+
+  Future<void> _loadMore(ExpenseFilter filter) async {
+    if (_loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final nextPage = _loadedPage + 1;
+      final res = await ref.read(expenseRepositoryProvider).listExpenses(
+            type: filter.type,
+            search: filter.search,
+            page: nextPage,
+            limit: 50,
+          );
+      if (!mounted) return;
+      final existingIds = _extraExpenses.map((e) => e.id).toSet();
+      setState(() {
+        _extraExpenses.addAll(
+          res.items.where((e) => !existingIds.contains(e.id)),
+        );
+        _loadedPage = nextPage;
+      });
+    } catch (err) {
+      if (mounted) {
+        McToast.showError(context, extractErrorMessage(err));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loadingMore = false);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -110,6 +151,10 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       search: _searchController.text.trim(),
       type: _selectedType,
     );
+    if (_lastFilter != filter) {
+      _lastFilter = filter;
+      _resetPagination();
+    }
     final expensesAsync = ref.watch(expensesListProvider(filter));
     final suggestions =
         ref.watch(expenseSuggestionsProvider).value ?? const ExpenseSuggestions();
@@ -190,16 +235,28 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
           ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () async => ref.invalidate(expensesListProvider),
+              onRefresh: () async {
+                setState(_resetPagination);
+                ref.invalidate(expensesListProvider);
+              },
               child: expensesAsync.when(
                 loading: () =>
                     const McLoadingShimmer(itemCount: 4, itemHeight: 76),
                 error: (err, _) => McErrorView(
                   message: extractErrorMessage(err),
-                  onRetry: () => ref.invalidate(expensesListProvider),
+                  onRetry: () {
+                    setState(_resetPagination);
+                    ref.invalidate(expensesListProvider);
+                  },
                 ),
                 data: (listRes) {
-                  if (listRes.items.isEmpty) {
+                  final page1Ids = listRes.items.map((e) => e.id).toSet();
+                  final allItems = [
+                    ...listRes.items,
+                    ..._extraExpenses.where((e) => !page1Ids.contains(e.id)),
+                  ];
+                  final hasMore = allItems.length < listRes.total;
+                  if (allItems.isEmpty) {
                     return McEmptyState(
                       title: 'No expenses recorded',
                       subtitle: 'Tap + to add fuel, salary, or shop expenses.',
@@ -369,29 +426,35 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                         clipBehavior: Clip.antiAlias,
                         child: Column(
                           children: [
-                            for (var i = 0;
-                                i < listRes.items.length;
-                                i++) ...[
+                            for (var i = 0; i < allItems.length; i++) ...[
                               if (i > 0)
                                 const Divider(
                                   height: 1,
                                   color: AppColors.border,
                                 ),
                               _ExpenseListRow(
-                                item: listRes.items[i],
-                                icon: _iconForType(listRes.items[i].type),
+                                item: allItems[i],
+                                icon: _iconForType(allItems[i].type),
                                 iconBg: _amberSoftBg,
                                 iconColor: _amberAccent,
                                 onTap: () => _openExpenseForm(
-                                  existing: listRes.items[i],
+                                  existing: allItems[i],
                                 ),
-                                onDelete: () =>
-                                    _confirmDelete(listRes.items[i]),
+                                onDelete: () => _confirmDelete(allItems[i]),
                               ),
                             ],
                           ],
                         ),
                       ),
+                      if (hasMore) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        McLoadMoreFooter(
+                          loadedCount: allItems.length,
+                          totalCount: listRes.total,
+                          isLoading: _loadingMore,
+                          onLoadMore: () => _loadMore(filter),
+                        ),
+                      ],
                     ],
                   );
                 },
@@ -643,7 +706,7 @@ class _ExpenseFormSheetState extends ConsumerState<_ExpenseFormSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         AppSpacing.xl,
-        AppSpacing.xl,
+        AppSpacing.md,
         AppSpacing.xl,
         MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
       ),
@@ -652,11 +715,11 @@ class _ExpenseFormSheetState extends ConsumerState<_ExpenseFormSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              widget.existing != null ? 'Edit Expense' : 'Add New Expense',
-              style: Theme.of(context).textTheme.titleLarge,
+            McSheetHeader(
+              title: widget.existing != null ? 'Edit Expense' : 'Add New Expense',
+              subtitle: 'Track fuel, salary or shop spending',
+              icon: Icons.receipt_long_outlined,
             ),
-            const SizedBox(height: AppSpacing.md),
             McDateField(
               label: 'Expense Date',
               selectedDate: _selectedDate,
