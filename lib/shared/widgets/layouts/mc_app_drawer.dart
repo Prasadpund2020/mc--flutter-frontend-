@@ -45,6 +45,7 @@ class McAppDrawer extends StatelessWidget {
     required this.role,
     required this.items,
     required this.onLogout,
+    this.avatarUrl,
     this.onProfileTap,
     this.onCallUs,
     this.callUsLabel = 'Call Us',
@@ -55,6 +56,7 @@ class McAppDrawer extends StatelessWidget {
   final AppUserRole role;
   final List<McDrawerItem> items;
   final VoidCallback onLogout;
+  final String? avatarUrl;
   final VoidCallback? onProfileTap;
   final VoidCallback? onCallUs;
   final String callUsLabel;
@@ -95,7 +97,14 @@ class McAppDrawer extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      const McBrandLogo(size: 56),
+                      if (avatarUrl != null && avatarUrl!.isNotEmpty)
+                        CircleAvatar(
+                          radius: 28,
+                          backgroundColor: AppColors.skyTint,
+                          backgroundImage: NetworkImage(avatarUrl!),
+                        )
+                      else
+                        const McBrandLogo(size: 56),
                       const SizedBox(width: AppSpacing.md),
                       Expanded(
                         child: Column(

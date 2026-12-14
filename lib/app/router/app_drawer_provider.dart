@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/services/launcher_service.dart';
 import '../../features/auth/providers/auth_providers.dart';
+import '../../features/settings/providers/settings_providers.dart';
 import '../../shared/widgets/layouts/mc_app_drawer.dart';
+import '../config/app_config.dart';
 import '../config/app_constants.dart';
 import 'route_names.dart';
 import 'session_notifier.dart';
@@ -24,6 +26,8 @@ final appDrawerBuilderProvider = Provider<
     final isVendor = role == AppUserRole.vendor;
     final isDriver = role == AppUserRole.driver;
     final isCustomer = role == AppUserRole.customer;
+    final rawLogo = isVendor ? ref.watch(vendorProfileProvider).value?.logo : null;
+    final avatarUrl = _resolveDrawerAvatarUrl(rawLogo);
     final proBadge = (usage?.showProLock ?? true) ? 'Pro' : null;
     final daysBadge = usage == null
         ? null
@@ -53,6 +57,7 @@ final appDrawerBuilderProvider = Provider<
     return McAppDrawer(
       displayName: session.displayName,
       role: role,
+      avatarUrl: avatarUrl,
       logoutLabel: l10n.tr('logout_027', defaultValue: 'Logout'),
       onLogout: () => ref.read(authControllerProvider.notifier).logout(),
       callUsLabel: AppConstants.supportPhone,
@@ -306,3 +311,11 @@ final appDrawerBuilderProvider = Provider<
     );
   };
 });
+
+
+String? _resolveDrawerAvatarUrl(String? logo) {
+  if (logo == null || logo.trim().isEmpty) return null;
+  if (logo.startsWith('http://') || logo.startsWith('https://')) return logo;
+  final origin = AppConfig.apiBaseUrl.replaceAll(RegExp(r'/api/v1/?$'), '');
+  return '$origin$logo';
+}

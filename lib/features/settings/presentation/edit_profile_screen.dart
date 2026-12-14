@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -61,14 +64,21 @@ class EditProfileScreen extends ConsumerWidget {
     );
     if (source == null) return;
 
-    final file = await picker.pickImage(source: source, imageQuality: 85);
+    final file = await picker.pickImage(source: source, imageQuality: 90);
     if (file == null) return;
 
-    final bytes = await file.readAsBytes();
+    final rawBytes = await file.readAsBytes();
     if (!context.mounted) return;
+    final croppedBytes = await showDialog<Uint8List>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _LogoCropDialog(imageBytes: rawBytes),
+    );
+    if (croppedBytes == null || !context.mounted) return;
+
     final updated = await ref
         .read(vendorSettingsControllerProvider.notifier)
-        .uploadLogo(bytes: bytes, filename: file.name);
+        .uploadLogo(bytes: croppedBytes, filename: 'logo.png');
     if (!context.mounted) return;
     if (updated != null) {
       McToast.showSuccess(context, 'Business logo updated');
@@ -827,6 +837,134 @@ class _BankDetailsScreenState extends ConsumerState<_BankDetailsScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+class _LogoCropDialog extends StatefulWidget {
+  const _LogoCropDialog({required this.imageBytes});
+
+  final Uint8List imageBytes;
+
+  @override
+  State<_LogoCropDialog> createState() => _LogoCropDialogState();
+}
+
+class _LogoCropDialogState extends State<_LogoCropDialog> {
+  final _cropKey = GlobalKey();
+  bool _exporting = false;
+
+  Future<void> _confirmCrop() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final boundary =
+          _cropKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null) {
+        if (mounted) Navigator.of(context).pop(widget.imageBytes);
+        return;
+      }
+      final image = await boundary.toImage(pixelRatio: 2.0);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (!mounted) return;
+      Navigator.of(context).pop(
+        byteData?.buffer.asUint8List() ?? widget.imageBytes,
+      );
+    } catch (_) {
+      if (mounted) Navigator.of(context).pop(widget.imageBytes);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      ),
+      title: const Text(
+        'Adjust Profile Image',
+        style: TextStyle(
+          fontWeight: FontWeight.w700,
+          color: AppColors.controlNavy,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Slide and pinch to position your logo inside the circle.',
+            style: TextStyle(fontSize: 12.5, color: AppColors.slate),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          SizedBox(
+            width: 240,
+            height: 240,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                ClipOval(
+                  child: RepaintBoundary(
+                    key: _cropKey,
+                    child: Container(
+                      width: 240,
+                      height: 240,
+                      color: AppColors.skyTint,
+                      child: InteractiveViewer(
+                        minScale: 0.8,
+                        maxScale: 4.0,
+                        boundaryMargin: const EdgeInsets.all(120),
+                        child: Image.memory(
+                          widget.imageBytes,
+                          fit: BoxFit.cover,
+                          width: 240,
+                          height: 240,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                IgnorePointer(
+                  child: Container(
+                    width: 240,
+                    height: 240,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: AppColors.primaryBlue,
+                        width: 2.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _exporting ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.primaryBlue,
+          ),
+          onPressed: _exporting ? null : _confirmCrop,
+          child: _exporting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.surface,
+                  ),
+                )
+              : const Text('Save Logo'),
+        ),
+      ],
     );
   }
 }
