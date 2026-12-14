@@ -85,65 +85,62 @@ class McWaveAppBar extends StatelessWidget {
     final topPadding = MediaQuery.paddingOf(context).top;
     final textTheme = Theme.of(context).textTheme;
 
-    return ClipPath(
-      clipper: const _BottomWaveClipper(depth: 14),
-      child: Container(
-        width: double.infinity,
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.sm,
-          topPadding + AppSpacing.sm,
-          AppSpacing.sm,
-          bottomChild != null ? AppSpacing.lg + 10 : AppSpacing.md + 10,
-        ),
-        decoration: const BoxDecoration(gradient: AppColors.headerGradient),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                if (leading != null)
-                  leading!
-                else if ((GoRouter.maybeOf(context)?.canPop() ?? false) ||
-                    Navigator.canPop(context))
-                  IconButton(
-                    tooltip: 'Back',
-                    icon: const Icon(
-                      Icons.arrow_back_rounded,
-                      color: AppColors.surface,
-                    ),
-                    onPressed: () {
-                      final router = GoRouter.maybeOf(context);
-                      if (router != null && router.canPop()) {
-                        router.pop();
-                      } else {
-                        Navigator.maybePop(context);
-                      }
-                    },
-                  )
-                else
-                  const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: textTheme.titleLarge?.copyWith(
-                      color: AppColors.surface,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    overflow: TextOverflow.ellipsis,
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.sm,
+        topPadding + AppSpacing.xs,
+        AppSpacing.sm,
+        bottomChild != null ? AppSpacing.md : AppSpacing.sm,
+      ),
+      decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              if (leading != null)
+                leading!
+              else if ((GoRouter.maybeOf(context)?.canPop() ?? false) ||
+                  Navigator.canPop(context))
+                IconButton(
+                  tooltip: 'Back',
+                  icon: const Icon(
+                    Icons.arrow_back_rounded,
+                    color: AppColors.surface,
                   ),
+                  onPressed: () {
+                    final router = GoRouter.maybeOf(context);
+                    if (router != null && router.canPop()) {
+                      router.pop();
+                    } else {
+                      Navigator.maybePop(context);
+                    }
+                  },
+                )
+              else
+                const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  title,
+                  style: textTheme.titleLarge?.copyWith(
+                    color: AppColors.surface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
-                ...actions,
-              ],
-            ),
-            if (bottomChild != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-                child: bottomChild!,
               ),
+              ...actions,
             ],
+          ),
+          if (bottomChild != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+              child: bottomChild!,
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

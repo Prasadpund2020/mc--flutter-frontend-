@@ -45,6 +45,9 @@ class McAppDrawer extends StatelessWidget {
     required this.role,
     required this.items,
     required this.onLogout,
+    this.onProfileTap,
+    this.onCallUs,
+    this.callUsLabel = 'Call Us',
     this.logoutLabel = 'Logout',
   });
 
@@ -52,6 +55,9 @@ class McAppDrawer extends StatelessWidget {
   final AppUserRole role;
   final List<McDrawerItem> items;
   final VoidCallback onLogout;
+  final VoidCallback? onProfileTap;
+  final VoidCallback? onCallUs;
+  final String callUsLabel;
   final String logoutLabel;
 
   String get _roleBadge => switch (role) {
@@ -70,53 +76,72 @@ class McAppDrawer extends StatelessWidget {
         children: [
           Container(
             width: double.infinity,
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              MediaQuery.paddingOf(context).top + AppSpacing.lg,
-              AppSpacing.lg,
-              AppSpacing.lg,
-            ),
             decoration: const BoxDecoration(gradient: AppColors.headerGradient),
-            child: Row(
-              children: [
-                const McBrandLogo(size: 56),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onProfileTap == null
+                    ? null
+                    : () {
+                        Scaffold.maybeOf(context)?.closeDrawer();
+                        onProfileTap!();
+                      },
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    MediaQuery.paddingOf(context).top + AppSpacing.lg,
+                    AppSpacing.lg,
+                    AppSpacing.lg,
+                  ),
+                  child: Row(
                     children: [
-                      Text(
-                        displayName,
-                        style: textTheme.titleMedium?.copyWith(
-                          color: AppColors.surface,
-                          fontWeight: FontWeight.w700,
+                      const McBrandLogo(size: 56),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              displayName,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: AppColors.surface,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.sm,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.surface.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(
+                                  AppSpacing.radiusPill,
+                                ),
+                              ),
+                              child: Text(
+                                _roleBadge,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: AppColors.surface,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                          vertical: 2,
+                      if (onProfileTap != null)
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.surface.withValues(alpha: 0.85),
                         ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface.withValues(alpha: 0.2),
-                          borderRadius:
-                              BorderRadius.circular(AppSpacing.radiusPill),
-                        ),
-                        child: Text(
-                          _roleBadge,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: AppColors.surface,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
           Expanded(
@@ -189,19 +214,73 @@ class McAppDrawer extends StatelessWidget {
             ),
           ),
           const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.logout_rounded, color: AppColors.danger),
-            title: Text(
-              logoutLabel,
-              style: textTheme.bodyLarge?.copyWith(color: AppColors.danger),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.md,
+              MediaQuery.paddingOf(context).bottom + AppSpacing.sm,
             ),
-            onTap: () {
-              Scaffold.maybeOf(context)?.closeDrawer();
-              onLogout();
-            },
-          ),
-          SizedBox(
-            height: MediaQuery.paddingOf(context).bottom + AppSpacing.sm,
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Scaffold.maybeOf(context)?.closeDrawer();
+                      onLogout();
+                    },
+                    icon: const Icon(Icons.logout_rounded, size: 18),
+                    label: Text(
+                      logoutLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.danger,
+                      side: const BorderSide(color: AppColors.danger),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                    ),
+                  ),
+                ),
+                if (onCallUs != null) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  InkWell(
+                    onTap: () {
+                      Scaffold.maybeOf(context)?.closeDrawer();
+                      onCallUs!();
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.phone_rounded,
+                            size: 14,
+                            color: AppColors.primaryBlue,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            callUsLabel,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primaryBlue,
+                              decoration: TextDecoration.underline,
+                              decorationColor: AppColors.primaryBlue,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),

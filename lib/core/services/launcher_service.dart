@@ -16,11 +16,14 @@ class LauncherService {
     String? message,
   }) async {
     final digits = phoneDigits.replaceAll(RegExp(r'\D'), '');
-    final query = message != null && message.isNotEmpty
-        ? '?text=${Uri.encodeComponent(message)}'
+    final textParam = message != null && message.isNotEmpty
+        ? '&text=${Uri.encodeComponent(message)}'
         : '';
-    final uri = Uri.parse('https://wa.me/$digits$query');
-    return launchUrl(uri, mode: LaunchMode.externalApplication);
+    final appUri = Uri.parse('whatsapp://send?phone=$digits$textParam');
+    if (await canLaunchUrl(appUri)) {
+      return launchUrl(appUri, mode: LaunchMode.externalApplication);
+    }
+    return false;
   }
 
   Future<bool> sendEmail({

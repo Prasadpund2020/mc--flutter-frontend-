@@ -1,5 +1,6 @@
 export 'branding/mc_brand_logo.dart';
 export 'buttons/mc_fab_summary_bar.dart';
+export 'buttons/mc_header_quick_actions.dart';
 export 'buttons/mc_primary_button.dart';
 export 'buttons/mc_secondary_button.dart';
 export 'cards/mc_customer_card.dart';

@@ -52,16 +52,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
       };
 
   Future<void> _openOrderForm({OrderItem? existing}) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => _OrderFormSheet(existing: existing),
-    );
+    await OrderFormSheet.show(context, existing: existing);
   }
 
   Future<void> _postponeOrder(OrderItem item) async {
@@ -547,16 +538,29 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   }
 }
 
-class _OrderFormSheet extends ConsumerStatefulWidget {
-  const _OrderFormSheet({this.existing});
+class OrderFormSheet extends ConsumerStatefulWidget {
+  const OrderFormSheet({super.key, this.existing});
 
   final OrderItem? existing;
 
+  static Future<void> show(BuildContext context, {OrderItem? existing}) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => OrderFormSheet(existing: existing),
+    );
+  }
+
   @override
-  ConsumerState<_OrderFormSheet> createState() => _OrderFormSheetState();
+  ConsumerState<OrderFormSheet> createState() => _OrderFormSheetState();
 }
 
-class _OrderFormSheetState extends ConsumerState<_OrderFormSheet> {
+class _OrderFormSheetState extends ConsumerState<OrderFormSheet> {
   final _qtyController = TextEditingController(text: '1');
   final _addressController = TextEditingController();
   final _deliveryTimeController = TextEditingController();

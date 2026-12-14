@@ -11,6 +11,7 @@ import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../data/models/customer_models.dart';
 import '../providers/customer_providers.dart';
+import 'qr_scanner_screen.dart';
 
 /// Customers List screen (Bottom Tab 1) matching Proposed UI Image 1.
 class CustomersScreen extends ConsumerStatefulWidget {
@@ -50,12 +51,13 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   }
 
   Future<void> _openQrScanner() async {
-    final scanned = await context.push<String>(RouteNames.qrScannerPath);
+    final scanned = await QrScannerScreen.show(context);
     if (scanned == null || scanned.isEmpty || !mounted) return;
 
-    // Legacy ScanActivity payload format: "<name>/<customerId>"
+    // Supports both plain customerId and legacy "<name>/<customerId>" payload
     final parts = scanned.split('/');
-    final idCandidate = parts.length >= 2 ? int.tryParse(parts.last.trim()) : null;
+    final idCandidate = int.tryParse(scanned.trim()) ??
+        (parts.length >= 2 ? int.tryParse(parts.last.trim()) : null);
     if (idCandidate != null && idCandidate > 0) {
       context.push('${RouteNames.customerDetailPath}?id=$idCandidate');
     } else {
@@ -124,6 +126,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                       prefixIcon: Icons.search_rounded,
                       suffixWidget: _search.isNotEmpty
                           ? IconButton(
+                              tooltip: 'Clear search',
                               icon: const Icon(Icons.close_rounded, size: 18),
                               onPressed: () {
                                 _searchCtrl.clear();
@@ -164,7 +167,8 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                 tabs: [
                   l10n.tr('regular_customer_033', defaultValue: 'Regular'),
                   l10n.tr('event_organiser_034', defaultValue: 'Event'),
-                  if (role == AppUserRole.vendor) 'Suspended',
+                  if (role == AppUserRole.vendor)
+                    l10n.tr('suspended_tab', defaultValue: 'Suspended'),
                 ],
                 selectedIndex: _typeTab,
                 onChanged: (idx) => setState(() => _typeTab = idx),
@@ -183,10 +187,16 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
               if (customers.isEmpty) {
                 return McEmptyState(
                   icon: Icons.groups_outlined,
-                  title: 'No customers found',
+                  title: l10n.tr(
+                    'no_customers_found',
+                    defaultValue: 'No customers found',
+                  ),
                   subtitle: _search.isNotEmpty
                       ? 'No customers match "$_search".'
-                      : 'Tap + to add your first customer.',
+                      : l10n.tr(
+                          'tap_plus_first_customer',
+                          defaultValue: 'Tap + to add your first customer.',
+                        ),
                   actionLabel: l10n.tr(
                     'add_customer_182',
                     defaultValue: 'Add Customer',

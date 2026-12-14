@@ -8,6 +8,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
+import '../../orders/presentation/orders_screen.dart';
 import '../providers/dashboard_providers.dart';
 
 /// Role-aware KPI Dashboard replacing `dashboard.html`.
@@ -192,8 +193,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final dashAsync = ref.watch(vendorDashboardProvider(query));
 
     return McScaffold(
-      title: 'Statistics Dashboard',
+      title: 'Dashboard',
       enableDrawer: true,
+      actions: [
+        McHeaderQuickActions(
+          items: [
+            McHeaderActionItem(
+              icon: Icons.person_add_alt_1_rounded,
+              label: 'Customer',
+              onTap: () => context.push(RouteNames.addCustomerPath),
+            ),
+            McHeaderActionItem(
+              icon: Icons.add_shopping_cart_rounded,
+              label: 'Order',
+              onTap: () => OrderFormSheet.show(context),
+            ),
+            McHeaderActionItem(
+              icon: Icons.payments_outlined,
+              label: 'Payment',
+              onTap: () => context.push(RouteNames.paymentsPath),
+            ),
+          ],
+        ),
+        const SizedBox(width: 4),
+      ],
       bottomWidget: _BottomActionBar(
         primaryLabel: 'GST Invoices',
         primaryIcon: Icons.request_quote_outlined,

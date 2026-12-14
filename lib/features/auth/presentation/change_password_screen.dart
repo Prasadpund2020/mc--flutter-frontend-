@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/utils/validators.dart';
@@ -54,6 +55,18 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
     return McScaffold(
       title: l10n.tr('update_password_title', defaultValue: 'Update Password'),
       enableDrawer: true,
+      leading: IconButton(
+        tooltip: 'Back',
+        icon: const Icon(Icons.arrow_back_rounded, color: AppColors.surface),
+        onPressed: () {
+          final router = GoRouter.maybeOf(context);
+          if (router != null && router.canPop()) {
+            router.pop();
+          } else {
+            Navigator.maybePop(context);
+          }
+        },
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Card(

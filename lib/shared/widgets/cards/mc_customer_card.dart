@@ -50,37 +50,50 @@ class McCustomerCard extends StatelessWidget {
           child: Row(
             children: [
               if (positionNumber != null) ...[
-                Tooltip(
-                  message: onPositionTap != null ? 'Tap to move position' : '',
-                  child: InkWell(
-                    onTap: onPositionTap,
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      constraints: const BoxConstraints(minWidth: 28),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.skyTint,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: AppColors.primaryBlue.withValues(alpha: 0.25),
+                Semantics(
+                  button: onPositionTap != null,
+                  label: 'Position $positionNumber',
+                  child: Tooltip(
+                    message: onPositionTap != null ? 'Tap to move position' : '',
+                    child: InkWell(
+                      onTap: onPositionTap,
+                      borderRadius: BorderRadius.circular(14),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
                         ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '$positionNumber',
-                        style: const TextStyle(
-                          color: AppColors.primaryBlue,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
+                        child: Center(
+                          child: Container(
+                            constraints: const BoxConstraints(minWidth: 30),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.skyTint,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppColors.primaryBlue
+                                    .withValues(alpha: 0.25),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '$positionNumber',
+                              style: const TextStyle(
+                                color: AppColors.primaryBlue,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
+                const SizedBox(width: AppSpacing.xs),
               ],
               CircleAvatar(
                 radius: 22,

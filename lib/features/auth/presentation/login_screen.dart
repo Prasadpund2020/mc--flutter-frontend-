@@ -131,55 +131,76 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final roleHeading = switch (_selectedRole) {
       AppUserRole.vendor => l10n.tr('vendor_login', defaultValue: 'Vendor Login'),
       AppUserRole.driver => l10n.tr('driver_login', defaultValue: 'Driver Login'),
-      AppUserRole.customer => 'Customer Login',
+      AppUserRole.customer =>
+        l10n.tr('customer_login', defaultValue: 'Customer Login'),
     };
+
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                McWaveHeroHeader(
-                  title: l10n.tr('monthly_cards_000', defaultValue: AppConstants.appName),
-                ),
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.only(
-                        top: AppSpacing.sm,
-                        right: AppSpacing.lg,
-                      ),
-                      child: ActionChip(
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        avatar: const Icon(
-                          Icons.translate_rounded,
-                          size: 16,
-                          color: AppColors.primaryBlue,
+      body: Column(
+        children: [
+          Container(
+            height: topPadding,
+            decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.only(bottom: bottomInset + AppSpacing.lg),
+              child: Column(
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      MediaQuery.removePadding(
+                        context: context,
+                        removeTop: true,
+                        child: McWaveHeroHeader(
+                          title: l10n.tr('monthly_cards_000', defaultValue: AppConstants.appName),
                         ),
-                        label: Text(
-                          l10n.languageCode.toUpperCase(),
-                          style: const TextStyle(
-                            color: AppColors.controlNavy,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
+                      ),
+                      Positioned(
+                        top: 0,
+                        right: 0,
+                        child: Padding(
+                          padding: const EdgeInsets.only(
+                            top: AppSpacing.sm,
+                            right: AppSpacing.lg,
+                          ),
+                          child: Semantics(
+                            button: true,
+                            label: l10n.tr(
+                              'change_language',
+                              defaultValue: 'Change Language',
+                            ),
+                            child: ActionChip(
+                            materialTapTargetSize: MaterialTapTargetSize.padded,
+                            avatar: const Icon(
+                              Icons.translate_rounded,
+                              size: 16,
+                              color: AppColors.primaryBlue,
+                            ),
+                            label: Text(
+                              l10n.languageCode.toUpperCase(),
+                              style: const TextStyle(
+                                color: AppColors.controlNavy,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                            backgroundColor:
+                                AppColors.surface.withValues(alpha: 0.94),
+                            side: BorderSide.none,
+                            onPressed: () => LanguagePickerSheet.show(context),
+                          ),
                           ),
                         ),
-                        backgroundColor:
-                            AppColors.surface.withValues(alpha: 0.94),
-                        side: BorderSide.none,
-                        onPressed: () => LanguagePickerSheet.show(context),
                       ),
-                    ),
+                    ],
                   ),
-                ),
-              ],
-            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.xl,
@@ -199,13 +220,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      'Enter your details to continue',
+                      l10n.tr(
+                        'enter_details_continue',
+                        defaultValue: 'Enter your details to continue',
+                      ),
                       style: textTheme.bodyMedium,
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     McSegmentedTabs(
-                      tabs: const ['Vendor', 'Driver', 'Customer'],
+                      tabs: [
+                        l10n.tr('vendor_role', defaultValue: 'Vendor'),
+                        l10n.tr('driver_role', defaultValue: 'Driver'),
+                        l10n.tr('customer_role', defaultValue: 'Customer'),
+                      ],
                       selectedIndex: _roleIndex,
                       onChanged: _onRoleChanged,
                     ),
@@ -244,8 +272,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         controller: _passwordController,
                         hintText: _selectedRole == AppUserRole.customer
                             ? (_customerHasPin == false
-                                ? 'Create 4-6 Digit PIN'
-                                : 'Enter PIN / Password')
+                                ? l10n.tr(
+                                    'create_pin_hint',
+                                    defaultValue: 'Create 4-6 Digit PIN',
+                                  )
+                                : l10n.tr(
+                                    'enter_pin_password',
+                                    defaultValue: 'Enter PIN / Password',
+                                  ))
                             : l10n.tr('password_143', defaultValue: 'Password'),
                         prefixIcon: Icons.lock_outline_rounded,
                         isPassword: true,
@@ -294,13 +328,40 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     const SizedBox(height: AppSpacing.sm),
                     Row(
                       children: [
-                        Checkbox(
-                          value: _rememberMe,
-                          activeColor: AppColors.primaryBlue,
-                          onChanged: (val) =>
-                              setState(() => _rememberMe = val ?? false),
+                        Semantics(
+                          checked: _rememberMe,
+                          label: l10n.tr(
+                            'remember_me',
+                            defaultValue: 'Remember Me',
+                          ),
+                          child: InkWell(
+                            onTap: () =>
+                                setState(() => _rememberMe = !_rememberMe),
+                            borderRadius: BorderRadius.circular(8),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Checkbox(
+                                    value: _rememberMe,
+                                    activeColor: AppColors.primaryBlue,
+                                    onChanged: (val) => setState(
+                                      () => _rememberMe = val ?? false,
+                                    ),
+                                  ),
+                                  Text(
+                                    l10n.tr(
+                                      'remember_me',
+                                      defaultValue: 'Remember Me',
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
-                        const Text('Remember Me'),
                         const Spacer(),
                         TextButton(
                           onPressed: () => context.push(
@@ -319,7 +380,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     McPrimaryButton(
                       label: _selectedRole == AppUserRole.customer &&
                               _customerHasPin == null
-                          ? 'Continue'
+                          ? l10n.tr('continue_btn', defaultValue: 'Continue')
                           : (_selectedRole == AppUserRole.customer &&
                                   _customerHasPin == false
                               ? 'Set PIN & Continue'
@@ -335,7 +396,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         Padding(
                           padding:
                               const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                          child: Text('OR', style: textTheme.bodyMedium),
+                          child: Text(
+                            l10n.tr('or_divider', defaultValue: 'OR'),
+                            style: textTheme.bodyMedium,
+                          ),
                         ),
                         const Expanded(child: Divider(color: AppColors.border)),
                       ],
@@ -389,8 +453,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
               ),
             ),
-          ],
-        ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

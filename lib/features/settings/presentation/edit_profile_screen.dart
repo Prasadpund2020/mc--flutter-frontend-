@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../app/config/app_config.dart';
+import '../../../app/router/route_names.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/localization/app_localizations.dart';
@@ -12,29 +14,354 @@ import '../../auth/providers/auth_providers.dart';
 import '../data/models/vendor_profile_models.dart';
 import '../providers/settings_providers.dart';
 
-/// Vendor Edit Profile screen replacing `edit_profile.html` with modern UI.
-class EditProfileScreen extends ConsumerStatefulWidget {
+/// Vendor Profile hub screen with separate Profile Details, Bank Details, and Update Password screens.
+class EditProfileScreen extends ConsumerWidget {
   const EditProfileScreen({super.key});
 
+  String? _resolveLogoUrl(String? logo) {
+    if (logo == null || logo.trim().isEmpty) return null;
+    if (logo.startsWith('http://') || logo.startsWith('https://')) return logo;
+    final origin = AppConfig.apiBaseUrl.replaceAll(RegExp(r'/api/v1/?$'), '');
+    return '$origin$logo';
+  }
+
+  Future<void> _pickAndUploadLogo(
+    BuildContext context,
+    WidgetRef ref,
+    VendorProfile profile,
+  ) async {
+    if (!profile.plan.editProfilePic) {
+      McToast.showInfo(
+        context,
+        'Upgrade to a Pro plan to customize your business logo.',
+      );
+      return;
+    }
+
+    final picker = ImagePicker();
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from Gallery'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('Take a Photo'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null) return;
+
+    final file = await picker.pickImage(source: source, imageQuality: 85);
+    if (file == null) return;
+
+    final bytes = await file.readAsBytes();
+    if (!context.mounted) return;
+    final updated = await ref
+        .read(vendorSettingsControllerProvider.notifier)
+        .uploadLogo(bytes: bytes, filename: file.name);
+    if (!context.mounted) return;
+    if (updated != null) {
+      McToast.showSuccess(context, 'Business logo updated');
+    } else {
+      final err = ref.read(vendorSettingsControllerProvider).error;
+      if (err != null) McToast.showError(context, extractErrorMessage(err));
+    }
+  }
+
+  Future<void> _removeLogo(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove Logo'),
+        content: const Text('Do you want to remove your current business logo?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    final updated =
+        await ref.read(vendorSettingsControllerProvider.notifier).removeLogo();
+    if (!context.mounted) return;
+    if (updated != null) {
+      McToast.showSuccess(context, 'Logo removed');
+    }
+  }
+
+  void _showLogoPreview(BuildContext context, String? logoUrl) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Logo Preview'),
+        content: SizedBox(
+          width: 220,
+          height: 220,
+          child: logoUrl != null
+              ? Image.network(logoUrl, fit: BoxFit.contain)
+              : const Center(child: McBrandLogo(size: 120)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
-  ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = ref.watch(l10nProvider);
+    final profileAsync = ref.watch(vendorProfileProvider);
+    final actionState = ref.watch(vendorSettingsControllerProvider);
+
+    return McScaffold(
+      title: l10n.tr('profile', defaultValue: 'Profile'),
+      body: profileAsync.when(
+        loading: () => const McLoadingShimmer(itemCount: 5, itemHeight: 74),
+        error: (err, _) => McErrorView(
+          message: extractErrorMessage(err),
+          onRetry: () => ref.invalidate(vendorProfileProvider),
+        ),
+        data: (profile) {
+          final logoUrl = _resolveLogoUrl(profile.logo);
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    child: Column(
+                      children: [
+                        Stack(
+                          children: [
+                            CircleAvatar(
+                              radius: 44,
+                              backgroundColor: AppColors.skyTint,
+                              backgroundImage:
+                                  logoUrl != null ? NetworkImage(logoUrl) : null,
+                              child: logoUrl == null
+                                  ? const McBrandLogo(size: 72)
+                                  : null,
+                            ),
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              child: InkWell(
+                                onTap: () =>
+                                    _pickAndUploadLogo(context, ref, profile),
+                                child: const CircleAvatar(
+                                  radius: 16,
+                                  backgroundColor: AppColors.primaryBlue,
+                                  child: Icon(
+                                    Icons.camera_alt_rounded,
+                                    size: 16,
+                                    color: AppColors.surface,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Text(
+                          profile.name,
+                          style:
+                              Theme.of(context).textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.controlNavy,
+                                  ),
+                          textAlign: TextAlign.center,
+                        ),
+                        if (profile.contact.isNotEmpty ||
+                            profile.email.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            [profile.contact, profile.email]
+                                .where((s) => s.isNotEmpty)
+                                .join(' • '),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.slate,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                        const SizedBox(height: AppSpacing.md),
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          children: [
+                            McSecondaryButton(
+                              label: l10n.tr(
+                                'preview_logo_120',
+                                defaultValue: 'Preview Logo',
+                              ),
+                              softFill: true,
+                              height: 36,
+                              onPressed: () =>
+                                  _showLogoPreview(context, logoUrl),
+                            ),
+                            if (logoUrl != null)
+                              McSecondaryButton(
+                                label: l10n.tr(
+                                  'remove_logo_121',
+                                  defaultValue: 'Remove Logo',
+                                ),
+                                height: 36,
+                                onPressed: actionState.isLoading
+                                    ? null
+                                    : () => _removeLogo(context, ref),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _ProfileMenuTile(
+                  icon: Icons.person_outline_rounded,
+                  title: 'Profile Details',
+                  subtitle: 'Business name, phone, location, GST & UPI',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => _ProfileDetailsScreen(profile: profile),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _ProfileMenuTile(
+                  icon: Icons.account_balance_outlined,
+                  title: 'Bank Details',
+                  subtitle: 'Bank name, account number, IFSC & branch',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => _BankDetailsScreen(profile: profile),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _ProfileMenuTile(
+                  icon: Icons.lock_reset_rounded,
+                  title: l10n.tr(
+                    'update_password_title',
+                    defaultValue: 'Update Password',
+                  ),
+                  subtitle: 'Change your account password',
+                  onTap: () => context.push(RouteNames.changePasswordPath),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _ProfileMenuTile(
+                  icon: Icons.support_agent_rounded,
+                  title: 'Help & Support',
+                  subtitle: 'Contact support or submit a query',
+                  onTap: () => context.push(RouteNames.helpSupportPath),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _ProfileMenuTile(
+                  icon: Icons.system_update_rounded,
+                  title: 'Check for App Updates',
+                  subtitle: 'Configure when app is live on Play Store',
+                  onTap: () => McToast.showInfo(
+                    context,
+                    'Play Store update check will be configured once published.',
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
-class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _nameCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController();
-  final _locationCtrl = TextEditingController();
-  final _defaultRateCtrl = TextEditingController();
-  final _gstCtrl = TextEditingController();
-  final _upiCtrl = TextEditingController();
-  final _bankNameCtrl = TextEditingController();
-  final _accNoCtrl = TextEditingController();
-  final _ifscCtrl = TextEditingController();
-  final _branchCtrl = TextEditingController();
+class _ProfileMenuTile extends StatelessWidget {
+  const _ProfileMenuTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
 
-  bool _hydrated = false;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        onTap: onTap,
+        leading: CircleAvatar(
+          backgroundColor: AppColors.skyTint,
+          child: Icon(icon, color: AppColors.primaryBlue, size: 20),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: AppColors.controlNavy,
+          ),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: const TextStyle(fontSize: 12, color: AppColors.mutedText),
+        ),
+        trailing: const Icon(
+          Icons.chevron_right_rounded,
+          color: AppColors.mutedText,
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileDetailsScreen extends ConsumerStatefulWidget {
+  const _ProfileDetailsScreen({required this.profile});
+
+  final VendorProfile profile;
+
+  @override
+  ConsumerState<_ProfileDetailsScreen> createState() =>
+      _ProfileDetailsScreenState();
+}
+
+class _ProfileDetailsScreenState extends ConsumerState<_ProfileDetailsScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _locationCtrl;
+  late final TextEditingController _defaultRateCtrl;
+  late final TextEditingController _gstCtrl;
+  late final TextEditingController _upiCtrl;
+
   bool _loadGeoPickers = false;
   int? _countryId;
   int? _stateId;
@@ -42,6 +369,27 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   String? _countryName;
   String? _stateName;
   String? _cityName;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.profile;
+    _nameCtrl = TextEditingController(text: p.name);
+    _phoneCtrl = TextEditingController(text: p.contact);
+    _emailCtrl = TextEditingController(text: p.email);
+    _locationCtrl = TextEditingController(text: p.location);
+    _defaultRateCtrl = TextEditingController(
+      text: p.defaultRate > 0 ? '${p.defaultRate}' : '',
+    );
+    _gstCtrl = TextEditingController(text: p.gst);
+    _upiCtrl = TextEditingController(text: p.upid);
+    _countryId = p.countryId;
+    _stateId = p.stateId;
+    _cityId = p.cityId;
+    _countryName = p.countryName;
+    _stateName = p.stateName;
+    _cityName = p.cityName;
+  }
 
   @override
   void dispose() {
@@ -52,34 +400,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _defaultRateCtrl.dispose();
     _gstCtrl.dispose();
     _upiCtrl.dispose();
-    _bankNameCtrl.dispose();
-    _accNoCtrl.dispose();
-    _ifscCtrl.dispose();
-    _branchCtrl.dispose();
     super.dispose();
-  }
-
-  void _hydrateFromProfile(VendorProfile profile) {
-    if (_hydrated) return;
-    _hydrated = true;
-    _nameCtrl.text = profile.name;
-    _phoneCtrl.text = profile.contact;
-    _emailCtrl.text = profile.email;
-    _locationCtrl.text = profile.location;
-    _defaultRateCtrl.text =
-        profile.defaultRate > 0 ? '${profile.defaultRate}' : '';
-    _gstCtrl.text = profile.gst;
-    _upiCtrl.text = profile.upid;
-    _bankNameCtrl.text = profile.bankname;
-    _accNoCtrl.text = profile.accno;
-    _ifscCtrl.text = profile.ifsc;
-    _branchCtrl.text = profile.branchName;
-    _countryId = profile.countryId;
-    _stateId = profile.stateId;
-    _cityId = profile.cityId;
-    _countryName = profile.countryName;
-    _stateName = profile.stateName;
-    _cityName = profile.cityName;
   }
 
   Widget _buildGeoDisplayField({
@@ -131,114 +452,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     );
   }
 
-  String? _resolveLogoUrl(String? logo) {
-    if (logo == null || logo.trim().isEmpty) return null;
-    if (logo.startsWith('http://') || logo.startsWith('https://')) return logo;
-    final origin = AppConfig.apiBaseUrl.replaceAll(RegExp(r'/api/v1/?$'), '');
-    return '$origin$logo';
-  }
-
-  Future<void> _pickAndUploadLogo(VendorProfile profile) async {
-    if (!profile.plan.editProfilePic) {
-      McToast.showInfo(
-        context,
-        'Upgrade to a Pro plan to customize your business logo.',
-      );
-      return;
-    }
-
-    final picker = ImagePicker();
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Choose from Gallery'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-            ListTile(
-              leading: const Icon(Icons.camera_alt_outlined),
-              title: const Text('Take a Photo'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (source == null) return;
-
-    final file = await picker.pickImage(source: source, imageQuality: 85);
-    if (file == null) return;
-
-    final bytes = await file.readAsBytes();
-    if (!mounted) return;
-    final updated = await ref
-        .read(vendorSettingsControllerProvider.notifier)
-        .uploadLogo(bytes: bytes, filename: file.name);
-    if (!mounted) return;
-    if (updated != null) {
-      McToast.showSuccess(context, 'Business logo updated');
-    } else {
-      final err = ref.read(vendorSettingsControllerProvider).error;
-      if (err != null) McToast.showError(context, extractErrorMessage(err));
-    }
-  }
-
-  Future<void> _removeLogo() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remove Logo'),
-        content: const Text('Do you want to remove your current business logo?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    final updated =
-        await ref.read(vendorSettingsControllerProvider.notifier).removeLogo();
-    if (!mounted) return;
-    if (updated != null) {
-      McToast.showSuccess(context, 'Logo removed');
-    }
-  }
-
-  void _showLogoPreview(String? logoUrl) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Logo Preview'),
-        content: SizedBox(
-          width: 220,
-          height: 220,
-          child: logoUrl != null
-              ? Image.network(logoUrl, fit: BoxFit.contain)
-              : const Center(child: McBrandLogo(size: 120)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _saveProfile() async {
+  Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final updated = await ref
         .read(vendorSettingsControllerProvider.notifier)
@@ -253,14 +467,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           defaultRate: int.tryParse(_defaultRateCtrl.text.trim()),
           gst: _gstCtrl.text.trim(),
           upid: _upiCtrl.text.trim(),
-          bankname: _bankNameCtrl.text.trim(),
-          accno: _accNoCtrl.text.trim(),
-          ifsc: _ifscCtrl.text.trim(),
-          branchName: _branchCtrl.text.trim(),
         );
     if (!mounted) return;
     if (updated != null) {
-      McToast.showSuccess(context, 'Profile updated successfully');
+      McToast.showSuccess(context, 'Profile details updated');
+      Navigator.of(context).pop();
     } else {
       final err = ref.read(vendorSettingsControllerProvider).error;
       if (err != null) McToast.showError(context, extractErrorMessage(err));
@@ -270,356 +481,351 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = ref.watch(l10nProvider);
-    final profileAsync = ref.watch(vendorProfileProvider);
     final actionState = ref.watch(vendorSettingsControllerProvider);
     final countriesAsync =
         _loadGeoPickers ? ref.watch(countriesProvider) : null;
+    final statesAsync = (_loadGeoPickers && _countryId != null && _countryId! > 0)
+        ? ref.watch(statesByCountryProvider(_countryId!))
+        : null;
+    final citiesAsync = (_loadGeoPickers && _stateId != null && _stateId! > 0)
+        ? ref.watch(citiesByStateProvider(_stateId!))
+        : null;
 
     return McScaffold(
-      title: l10n.tr('edit_profile_021', defaultValue: 'Edit Profile'),
-      enableDrawer: true,
-      body: profileAsync.when(
-        loading: () => const McLoadingShimmer(itemCount: 6, itemHeight: 56),
-        error: (err, _) => McErrorView(
-          message: extractErrorMessage(err),
-          onRetry: () => ref.invalidate(vendorProfileProvider),
-        ),
-        data: (profile) {
-          _hydrateFromProfile(profile);
-          final logoUrl = _resolveLogoUrl(profile.logo);
-          final statesAsync = (_loadGeoPickers && _countryId != null && _countryId! > 0)
-              ? ref.watch(statesByCountryProvider(_countryId!))
-              : null;
-          final citiesAsync = (_loadGeoPickers && _stateId != null && _stateId! > 0)
-              ? ref.watch(citiesByStateProvider(_stateId!))
-              : null;
-
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      child: Column(
-                        children: [
-                          Stack(
-                            children: [
-                              CircleAvatar(
-                                radius: 46,
-                                backgroundColor: AppColors.skyTint,
-                                backgroundImage: logoUrl != null
-                                    ? NetworkImage(logoUrl)
-                                    : null,
-                                child: logoUrl == null
-                                    ? const McBrandLogo(size: 72)
-                                    : null,
-                              ),
-                              Positioned(
-                                right: 0,
-                                bottom: 0,
-                                child: InkWell(
-                                  onTap: () => _pickAndUploadLogo(profile),
-                                  child: const CircleAvatar(
-                                    radius: 16,
-                                    backgroundColor: AppColors.primaryBlue,
-                                    child: Icon(
-                                      Icons.camera_alt_rounded,
-                                      size: 16,
-                                      color: AppColors.surface,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+      title: 'Profile Details',
+      body: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Column(
+                    children: [
+                      McTextField(
+                        controller: _nameCtrl,
+                        hintText: 'Vendor Name',
+                        prefixIcon: Icons.storefront_outlined,
+                        validator: (v) => Validators.requiredField(
+                          v,
+                          label: 'Vendor name',
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      if (!_loadGeoPickers) ...[
+                        _buildGeoDisplayField(
+                          label: 'Select Country',
+                          displayValue: _countryName,
+                          prefixIcon: Icons.public_rounded,
+                          onTap: () => setState(() => _loadGeoPickers = true),
+                        ),
+                        if (_countryId != null && _countryId! > 0) ...[
                           const SizedBox(height: AppSpacing.md),
-                          Wrap(
-                            spacing: AppSpacing.sm,
-                            children: [
-                              McSecondaryButton(
-                                label: l10n.tr(
-                                  'preview_logo_120',
-                                  defaultValue: 'Preview Logo',
-                                ),
-                                softFill: true,
-                                height: 38,
-                                onPressed: () => _showLogoPreview(logoUrl),
-                              ),
-                              if (logoUrl != null)
-                                McSecondaryButton(
-                                  label: l10n.tr(
-                                    'remove_logo_121',
-                                    defaultValue: 'Remove Logo',
-                                  ),
-                                  height: 38,
-                                  onPressed:
-                                      actionState.isLoading ? null : _removeLogo,
-                                ),
-                            ],
+                          _buildGeoDisplayField(
+                            label: 'Select State',
+                            displayValue: _stateName,
+                            prefixIcon: Icons.location_on_outlined,
+                            onTap: () => setState(() => _loadGeoPickers = true),
                           ),
                         ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      child: Column(
-                        children: [
-                          McTextField(
-                            controller: _nameCtrl,
-                            hintText: 'Vendor Name',
-                            prefixIcon: Icons.storefront_outlined,
-                            validator: (v) => Validators.requiredField(
-                              v,
-                              label: 'Vendor name',
-                            ),
-                          ),
+                        if (_stateId != null && _stateId! > 0) ...[
                           const SizedBox(height: AppSpacing.md),
-                          if (!_loadGeoPickers) ...[
-                            _buildGeoDisplayField(
-                              label: 'Select Country',
-                              displayValue: _countryName,
+                          _buildGeoDisplayField(
+                            label: 'Select City',
+                            displayValue: _cityName,
+                            prefixIcon: Icons.location_city_outlined,
+                            onTap: () => setState(() => _loadGeoPickers = true),
+                          ),
+                        ],
+                      ] else ...[
+                        countriesAsync!.when(
+                          data: (countries) {
+                            final currentCountry = countries
+                                .where((c) => c.id == _countryId)
+                                .firstOrNull;
+                            return McDropdownField<CountryItem>(
+                              hintText: 'Select Country',
                               prefixIcon: Icons.public_rounded,
-                              onTap: () =>
-                                  setState(() => _loadGeoPickers = true),
-                            ),
-                            if (_countryId != null && _countryId! > 0) ...[
-                              const SizedBox(height: AppSpacing.md),
-                              _buildGeoDisplayField(
-                                label: 'Select State',
-                                displayValue: _stateName,
+                              value: currentCountry,
+                              items: countries
+                                  .map((c) => DropdownMenuItem(
+                                      value: c, child: Text(c.name)))
+                                  .toList(),
+                              onChanged: (c) => setState(() {
+                                _countryId = c?.id;
+                                _countryName = c?.name;
+                                _stateId = null;
+                                _stateName = null;
+                                _cityId = null;
+                                _cityName = null;
+                              }),
+                            );
+                          },
+                          loading: () => _buildGeoDisplayField(
+                            label: 'Select Country',
+                            displayValue: _countryName,
+                            prefixIcon: Icons.public_rounded,
+                            isLoading: true,
+                          ),
+                          error: (_, _) => _buildGeoDisplayField(
+                            label: 'Select Country',
+                            displayValue: _countryName,
+                            prefixIcon: Icons.public_rounded,
+                            onTap: () => ref.invalidate(countriesProvider),
+                          ),
+                        ),
+                        if (statesAsync != null) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          statesAsync.when(
+                            data: (states) {
+                              final current = states
+                                  .where((s) => s.id == _stateId)
+                                  .firstOrNull;
+                              return McDropdownField<StateItem>(
+                                hintText: 'Select State',
                                 prefixIcon: Icons.location_on_outlined,
-                                onTap: () =>
-                                    setState(() => _loadGeoPickers = true),
-                              ),
-                            ],
-                            if (_stateId != null && _stateId! > 0) ...[
-                              const SizedBox(height: AppSpacing.md),
-                              _buildGeoDisplayField(
-                                label: 'Select City',
-                                displayValue: _cityName,
-                                prefixIcon: Icons.location_city_outlined,
-                                onTap: () =>
-                                    setState(() => _loadGeoPickers = true),
-                              ),
-                            ],
-                          ] else ...[
-                            countriesAsync!.when(
-                              data: (countries) {
-                                final currentCountry = countries
-                                    .where((c) => c.id == _countryId)
-                                    .firstOrNull;
-                                return McDropdownField<CountryItem>(
-                                  hintText: 'Select Country',
-                                  prefixIcon: Icons.public_rounded,
-                                  value: currentCountry,
-                                  items: countries
-                                      .map((c) => DropdownMenuItem(
-                                          value: c, child: Text(c.name)))
-                                      .toList(),
-                                  onChanged: (c) => setState(() {
-                                    _countryId = c?.id;
-                                    _countryName = c?.name;
-                                    _stateId = null;
-                                    _stateName = null;
-                                    _cityId = null;
-                                    _cityName = null;
-                                  }),
-                                );
-                              },
-                              loading: () => _buildGeoDisplayField(
-                                label: 'Select Country',
-                                displayValue: _countryName,
-                                prefixIcon: Icons.public_rounded,
-                                isLoading: true,
-                              ),
-                              error: (_, _) => _buildGeoDisplayField(
-                                label: 'Select Country',
-                                displayValue: _countryName,
-                                prefixIcon: Icons.public_rounded,
-                                onTap: () => ref.invalidate(countriesProvider),
+                                value: current,
+                                items: states
+                                    .map((s) => DropdownMenuItem(
+                                        value: s, child: Text(s.name)))
+                                    .toList(),
+                                onChanged: (s) => setState(() {
+                                  _stateId = s?.id;
+                                  _stateName = s?.name;
+                                  _cityId = null;
+                                  _cityName = null;
+                                }),
+                              );
+                            },
+                            loading: () => _buildGeoDisplayField(
+                              label: 'Select State',
+                              displayValue: _stateName,
+                              prefixIcon: Icons.location_on_outlined,
+                              isLoading: true,
+                            ),
+                            error: (_, _) => _buildGeoDisplayField(
+                              label: 'Select State',
+                              displayValue: _stateName,
+                              prefixIcon: Icons.location_on_outlined,
+                              onTap: () => ref.invalidate(
+                                statesByCountryProvider(_countryId!),
                               ),
                             ),
-                            if (statesAsync != null) ...[
-                              const SizedBox(height: AppSpacing.md),
-                              statesAsync.when(
-                                data: (states) {
-                                  final current = states
-                                      .where((s) => s.id == _stateId)
-                                      .firstOrNull;
-                                  return McDropdownField<StateItem>(
-                                    hintText: 'Select State',
-                                    prefixIcon: Icons.location_on_outlined,
-                                    value: current,
-                                    items: states
-                                        .map((s) => DropdownMenuItem(
-                                            value: s, child: Text(s.name)))
-                                        .toList(),
-                                    onChanged: (s) => setState(() {
-                                      _stateId = s?.id;
-                                      _stateName = s?.name;
-                                      _cityId = null;
-                                      _cityName = null;
-                                    }),
-                                  );
-                                },
-                                loading: () => _buildGeoDisplayField(
-                                  label: 'Select State',
-                                  displayValue: _stateName,
-                                  prefixIcon: Icons.location_on_outlined,
-                                  isLoading: true,
-                                ),
-                                error: (_, _) => _buildGeoDisplayField(
-                                  label: 'Select State',
-                                  displayValue: _stateName,
-                                  prefixIcon: Icons.location_on_outlined,
-                                  onTap: () => ref.invalidate(
-                                    statesByCountryProvider(_countryId!),
-                                  ),
-                                ),
-                              ),
-                            ],
-                            if (citiesAsync != null) ...[
-                              const SizedBox(height: AppSpacing.md),
-                              citiesAsync.when(
-                                data: (cities) {
-                                  final current = cities
-                                      .where((c) => c.id == _cityId)
-                                      .firstOrNull;
-                                  return McDropdownField<CityItem>(
-                                    hintText: 'Select City',
-                                    prefixIcon: Icons.location_city_outlined,
-                                    value: current,
-                                    items: cities
-                                        .map((c) => DropdownMenuItem(
-                                            value: c, child: Text(c.name)))
-                                        .toList(),
-                                    onChanged: (c) => setState(() {
-                                      _cityId = c?.id;
-                                      _cityName = c?.name;
-                                    }),
-                                  );
-                                },
-                                loading: () => _buildGeoDisplayField(
-                                  label: 'Select City',
-                                  displayValue: _cityName,
-                                  prefixIcon: Icons.location_city_outlined,
-                                  isLoading: true,
-                                ),
-                                error: (_, _) => _buildGeoDisplayField(
-                                  label: 'Select City',
-                                  displayValue: _cityName,
-                                  prefixIcon: Icons.location_city_outlined,
-                                  onTap: () => ref.invalidate(
-                                    citiesByStateProvider(_stateId!),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                          const SizedBox(height: AppSpacing.md),
-                          McPhoneField(
-                            controller: _phoneCtrl,
-                            countryCode: '+${profile.contactCode}',
-                            hintText: 'Phone Number',
-                            validator: Validators.phone,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          McTextField(
-                            controller: _emailCtrl,
-                            hintText: 'Email',
-                            prefixIcon: Icons.email_outlined,
-                            keyboardType: TextInputType.emailAddress,
-                            validator: Validators.email,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          McTextField(
-                            controller: _locationCtrl,
-                            hintText: 'Address / Location (Optional)',
-                            prefixIcon: Icons.home_outlined,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          McTextField(
-                            controller: _defaultRateCtrl,
-                            hintText: 'Default Bottle Rate (Optional)',
-                            prefixIcon: Icons.currency_rupee_rounded,
-                            keyboardType: TextInputType.number,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          McTextField(
-                            controller: _gstCtrl,
-                            hintText: 'Tax No. / GST (Optional)',
-                            prefixIcon: Icons.receipt_long_outlined,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          McTextField(
-                            controller: _upiCtrl,
-                            hintText: 'UPI ID (Optional, e.g. name@upi)',
-                            prefixIcon: Icons.qr_code_2_rounded,
                           ),
                         ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Card(
-                    child: ExpansionTile(
-                      leading: const Icon(
-                        Icons.account_balance_outlined,
-                        color: AppColors.primaryBlue,
-                      ),
-                      title: const Text('Bank Details (Optional)'),
-                      childrenPadding: const EdgeInsets.fromLTRB(
-                        AppSpacing.lg,
-                        0,
-                        AppSpacing.lg,
-                        AppSpacing.lg,
-                      ),
-                      children: [
-                        McTextField(
-                          controller: _bankNameCtrl,
-                          hintText: 'Bank Name',
-                          prefixIcon: Icons.account_balance_rounded,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        McTextField(
-                          controller: _accNoCtrl,
-                          hintText: 'Account Number',
-                          prefixIcon: Icons.numbers_rounded,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        McTextField(
-                          controller: _ifscCtrl,
-                          hintText: 'IFSC Code',
-                          prefixIcon: Icons.code_rounded,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        McTextField(
-                          controller: _branchCtrl,
-                          hintText: 'Branch Name',
-                          prefixIcon: Icons.location_pin,
-                        ),
+                        if (citiesAsync != null) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          citiesAsync.when(
+                            data: (cities) {
+                              final current = cities
+                                  .where((c) => c.id == _cityId)
+                                  .firstOrNull;
+                              return McDropdownField<CityItem>(
+                                hintText: 'Select City',
+                                prefixIcon: Icons.location_city_outlined,
+                                value: current,
+                                items: cities
+                                    .map((c) => DropdownMenuItem(
+                                        value: c, child: Text(c.name)))
+                                    .toList(),
+                                onChanged: (c) => setState(() {
+                                  _cityId = c?.id;
+                                  _cityName = c?.name;
+                                }),
+                              );
+                            },
+                            loading: () => _buildGeoDisplayField(
+                              label: 'Select City',
+                              displayValue: _cityName,
+                              prefixIcon: Icons.location_city_outlined,
+                              isLoading: true,
+                            ),
+                            error: (_, _) => _buildGeoDisplayField(
+                              label: 'Select City',
+                              displayValue: _cityName,
+                              prefixIcon: Icons.location_city_outlined,
+                              onTap: () => ref.invalidate(
+                                citiesByStateProvider(_stateId!),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
-                    ),
+                      const SizedBox(height: AppSpacing.md),
+                      McPhoneField(
+                        controller: _phoneCtrl,
+                        countryCode: '+${widget.profile.contactCode}',
+                        hintText: 'Phone Number',
+                        validator: (v) => Validators.phone(
+                          v,
+                          countryCode: widget.profile.contactCode,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      McTextField(
+                        controller: _emailCtrl,
+                        hintText: 'Email',
+                        prefixIcon: Icons.email_outlined,
+                        keyboardType: TextInputType.emailAddress,
+                        validator: Validators.email,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      McTextField(
+                        controller: _locationCtrl,
+                        hintText: 'Address / Location (Optional)',
+                        prefixIcon: Icons.home_outlined,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      McTextField(
+                        controller: _defaultRateCtrl,
+                        hintText: 'Default Bottle Rate (Optional)',
+                        prefixIcon: Icons.currency_rupee_rounded,
+                        keyboardType: TextInputType.number,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      McTextField(
+                        controller: _gstCtrl,
+                        hintText: 'Tax No. / GST (Optional)',
+                        prefixIcon: Icons.receipt_long_outlined,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      McTextField(
+                        controller: _upiCtrl,
+                        hintText: 'UPI ID (Optional, e.g. name@upi)',
+                        prefixIcon: Icons.qr_code_2_rounded,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  McPrimaryButton(
-                    label: l10n.tr('update_054', defaultValue: 'Update'),
-                    icon: Icons.check_circle_outline_rounded,
-                    isLoading: actionState.isLoading,
-                    onPressed: _saveProfile,
-                  ),
-                ],
+                ),
               ),
-            ),
-          );
-        },
+              const SizedBox(height: AppSpacing.lg),
+              McPrimaryButton(
+                label: l10n.tr('update_054', defaultValue: 'Update'),
+                icon: Icons.check_circle_outline_rounded,
+                isLoading: actionState.isLoading,
+                onPressed: _save,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BankDetailsScreen extends ConsumerStatefulWidget {
+  const _BankDetailsScreen({required this.profile});
+
+  final VendorProfile profile;
+
+  @override
+  ConsumerState<_BankDetailsScreen> createState() => _BankDetailsScreenState();
+}
+
+class _BankDetailsScreenState extends ConsumerState<_BankDetailsScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _bankNameCtrl;
+  late final TextEditingController _accNoCtrl;
+  late final TextEditingController _ifscCtrl;
+  late final TextEditingController _branchCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.profile;
+    _bankNameCtrl = TextEditingController(text: p.bankname);
+    _accNoCtrl = TextEditingController(text: p.accno);
+    _ifscCtrl = TextEditingController(text: p.ifsc);
+    _branchCtrl = TextEditingController(text: p.branchName);
+  }
+
+  @override
+  void dispose() {
+    _bankNameCtrl.dispose();
+    _accNoCtrl.dispose();
+    _ifscCtrl.dispose();
+    _branchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final updated = await ref
+        .read(vendorSettingsControllerProvider.notifier)
+        .updateProfile(
+          bankname: _bankNameCtrl.text.trim(),
+          accno: _accNoCtrl.text.trim(),
+          ifsc: _ifscCtrl.text.trim(),
+          branchName: _branchCtrl.text.trim(),
+        );
+    if (!mounted) return;
+    if (updated != null) {
+      McToast.showSuccess(context, 'Bank details updated');
+      Navigator.of(context).pop();
+    } else {
+      final err = ref.read(vendorSettingsControllerProvider).error;
+      if (err != null) McToast.showError(context, extractErrorMessage(err));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = ref.watch(l10nProvider);
+    final actionState = ref.watch(vendorSettingsControllerProvider);
+
+    return McScaffold(
+      title: 'Bank Details',
+      body: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Column(
+                    children: [
+                      McTextField(
+                        controller: _bankNameCtrl,
+                        hintText: 'Bank Name',
+                        prefixIcon: Icons.account_balance_outlined,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      McTextField(
+                        controller: _accNoCtrl,
+                        hintText: 'Account Number',
+                        prefixIcon: Icons.credit_card_outlined,
+                        keyboardType: TextInputType.number,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      McTextField(
+                        controller: _ifscCtrl,
+                        hintText: 'IFSC Code',
+                        prefixIcon: Icons.code_rounded,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      McTextField(
+                        controller: _branchCtrl,
+                        hintText: 'Branch Name',
+                        prefixIcon: Icons.location_pin,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              McPrimaryButton(
+                label: l10n.tr('update_054', defaultValue: 'Update'),
+                icon: Icons.check_circle_outline_rounded,
+                isLoading: actionState.isLoading,
+                onPressed: _save,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

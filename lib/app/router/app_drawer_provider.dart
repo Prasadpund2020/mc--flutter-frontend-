@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/services/launcher_service.dart';
 import '../../features/auth/providers/auth_providers.dart';
-import '../../shared/widgets/dialogs/language_picker_sheet.dart';
 import '../../shared/widgets/layouts/mc_app_drawer.dart';
 import '../config/app_constants.dart';
 import 'route_names.dart';
@@ -56,6 +55,15 @@ final appDrawerBuilderProvider = Provider<
       role: role,
       logoutLabel: l10n.tr('logout_027', defaultValue: 'Logout'),
       onLogout: () => ref.read(authControllerProvider.notifier).logout(),
+      callUsLabel: AppConstants.supportPhone,
+      onCallUs: () => ref
+          .read(launcherServiceProvider)
+          .callPhone(AppConstants.supportPhone),
+      onProfileTap: () => afterDrawerClose(
+        () => GoRouter.maybeOf(context)?.push(
+          isVendor ? RouteNames.editProfilePath : RouteNames.changePasswordPath,
+        ),
+      ),
       items: [
         McDrawerItem(
           icon: Icons.dashboard_outlined,
@@ -281,50 +289,18 @@ final appDrawerBuilderProvider = Provider<
             ),
           ],
         ),
-        McDrawerItem(
-          icon: Icons.person_outline_rounded,
-          label: l10n.tr('profile', defaultValue: 'Profile'),
-          children: [
-            if (isVendor)
-              McDrawerSubItem(
-                label: l10n.tr('edit_profile_021', defaultValue: 'Edit Profile'),
-                onTap: () => openSection(RouteNames.editProfilePath),
-              ),
-            McDrawerSubItem(
-              label: l10n.tr(
-                'update_password_title',
-                defaultValue: 'Update Password',
-              ),
-              onTap: () => openSection(RouteNames.changePasswordPath),
-            ),
-          ],
-        ),
         if (isVendor)
           McDrawerItem(
             icon: Icons.workspace_premium_outlined,
-            label: (usage?.isFree ?? true)
-                ? l10n.tr('switch_to_pro_025', defaultValue: 'Switch to Pro')
-                : l10n.tr('renew_026', defaultValue: 'Renew'),
+            label: 'Subscription & Plans',
             badgeText: daysBadge,
             badgeIsAlert: usage?.isExpired ?? false,
             onTap: () => openSection(RouteNames.subscriptionPlansPath),
           ),
         McDrawerItem(
-          icon: Icons.translate_rounded,
-          label: l10n.tr('change_language', defaultValue: 'Change Language'),
-          onTap: () => afterDrawerClose(
-            () => LanguagePickerSheet.show(context),
-          ),
-        ),
-        McDrawerItem(
-          icon: Icons.phone_in_talk_outlined,
-          label: l10n.tr(
-            'call_us_9767713692_028',
-            defaultValue: 'Call Us 9767713692',
-          ),
-          onTap: () => ref
-              .read(launcherServiceProvider)
-              .callPhone(AppConstants.supportPhone),
+          icon: Icons.ondemand_video_outlined,
+          label: l10n.tr('how_to_use_024', defaultValue: 'How to Use'),
+          onTap: () => openSection(RouteNames.tutorialsPath),
         ),
       ],
     );

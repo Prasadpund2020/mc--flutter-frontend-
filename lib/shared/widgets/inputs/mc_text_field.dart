@@ -66,6 +66,7 @@ class _McTextFieldState extends State<McTextField> {
             : null,
         suffixIcon: widget.isPassword
             ? IconButton(
+                tooltip: _obscured ? 'Show password' : 'Hide password',
                 icon: Icon(
                   _obscured
                       ? Icons.visibility_off_outlined

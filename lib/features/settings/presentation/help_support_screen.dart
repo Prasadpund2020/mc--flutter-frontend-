@@ -73,7 +73,6 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
 
     return McScaffold(
       title: 'Help & Support',
-      enableDrawer: true,
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(

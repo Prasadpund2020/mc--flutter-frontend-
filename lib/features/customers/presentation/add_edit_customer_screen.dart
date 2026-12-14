@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../app/config/app_constants.dart';
+ import '../../../app/config/app_constants.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/localization/app_localizations.dart';
@@ -47,7 +47,7 @@ class _AddEditCustomerScreenState
   final _gstCtrl = TextEditingController();
 
   bool _eventCustomer = false;
-  bool _shareOnWhatsApp = true;
+  bool _shareOnWhatsApp = false;
   int? _selectedCityId;
   int? _selectedProductId;
   int? _selectedRouteId;
@@ -153,7 +153,13 @@ class _AddEditCustomerScreenState
       final pin = created.temporaryPassword?.trim() ?? '';
       if (pin.isNotEmpty) {
         if (_shareOnWhatsApp) {
-          await _sendWelcomeWhatsApp(created, pin);
+          final launched = await _sendWelcomeWhatsApp(created, pin);
+          if (!launched && mounted) {
+            McToast.showInfo(
+              context,
+              'WhatsApp is not installed on this device',
+            );
+          }
         }
         if (!mounted) return;
         await _showCredentialsDialog(created, pin);
@@ -213,6 +219,7 @@ class _AddEditCustomerScreenState
   }
 
   Future<void> _showCredentialsDialog(CustomerItem created, String pin) async {
+    final l10n = ref.read(l10nProvider);
     final contact = (created.contact?.trim().isNotEmpty ?? false)
         ? created.contact!.trim()
         : _phoneCtrl.text.trim();
@@ -222,11 +229,18 @@ class _AddEditCustomerScreenState
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.verified_user_outlined, color: AppColors.primaryBlue),
-            SizedBox(width: AppSpacing.sm),
-            Expanded(child: Text('Customer Login Credentials')),
+            const Icon(Icons.verified_user_outlined, color: AppColors.primaryBlue),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                l10n.tr(
+                  'customer_credentials_title',
+                  defaultValue: 'Customer Login Credentials',
+                ),
+              ),
+            ),
           ],
         ),
         content: Column(
@@ -252,7 +266,10 @@ class _AddEditCustomerScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Login ID (Mobile)',
+                    l10n.tr(
+                      'login_id_mobile',
+                      defaultValue: 'Login ID (Mobile)',
+                    ),
                     style: Theme.of(ctx).textTheme.labelSmall,
                   ),
                   SelectableText(
@@ -263,7 +280,10 @@ class _AddEditCustomerScreenState
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    'Temporary PIN / Password',
+                    l10n.tr(
+                      'temp_pin_password',
+                      defaultValue: 'Temporary PIN / Password',
+                    ),
                     style: Theme.of(ctx).textTheme.labelSmall,
                   ),
                   SelectableText(
@@ -284,20 +304,26 @@ class _AddEditCustomerScreenState
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: message));
               if (ctx.mounted) {
-                McToast.showSuccess(ctx, 'Login details copied');
+                McToast.showSuccess(
+                  ctx,
+                  l10n.tr(
+                    'login_details_copied',
+                    defaultValue: 'Login details copied',
+                  ),
+                );
               }
             },
             icon: const Icon(Icons.copy_outlined, size: 18),
-            label: const Text('Copy'),
+            label: Text(l10n.tr('copy_btn', defaultValue: 'Copy')),
           ),
           TextButton.icon(
             onPressed: () => _sendWelcomeWhatsApp(created, pin),
             icon: const Icon(Icons.chat_outlined, size: 18),
-            label: const Text('WhatsApp'),
+            label: Text(l10n.tr('whatsapp_btn', defaultValue: 'WhatsApp')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Done'),
+            child: Text(l10n.tr('done_btn', defaultValue: 'Done')),
           ),
         ],
       ),
@@ -354,7 +380,13 @@ class _AddEditCustomerScreenState
         ),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.xxl + 24,
+        ),
         child: Form(
           key: _formKey,
           child: Column(
@@ -388,20 +420,30 @@ class _AddEditCustomerScreenState
                         onChanged: (v) {
                           if (v != null) setState(() => _eventCustomer = v);
                         },
-                        child: const Row(
+                        child: Row(
                           children: [
                             Expanded(
                               child: RadioListTile<bool>(
                                 contentPadding: EdgeInsets.zero,
                                 value: false,
-                                title: Text('Normal'),
+                                title: Text(
+                                  l10n.tr(
+                                    'normal_customer',
+                                    defaultValue: 'Normal',
+                                  ),
+                                ),
                               ),
                             ),
                             Expanded(
                               child: RadioListTile<bool>(
                                 contentPadding: EdgeInsets.zero,
                                 value: true,
-                                title: Text('Event Organizer'),
+                                title: Text(
+                                  l10n.tr(
+                                    'event_organiser_034',
+                                    defaultValue: 'Event Organizer',
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -410,11 +452,17 @@ class _AddEditCustomerScreenState
                       const SizedBox(height: AppSpacing.sm),
                       McPhoneField(
                         controller: _phoneCtrl,
-                        hintText: 'Enter mobile number',
+                        hintText: l10n.tr(
+                          'enter_mobile_number',
+                          defaultValue: 'Enter mobile number',
+                        ),
                         countryCode:
                             '+${profileAsync.value?.contactCode ?? 91}',
                         onActionTap: _importFromContacts,
-                        actionTooltip: 'Import from contacts',
+                        actionTooltip: l10n.tr(
+                          'import_from_contacts',
+                          defaultValue: 'Import from contacts',
+                        ),
                         validator: (v) => Validators.phone(
                           v,
                           countryCode: profileAsync.value?.contactCode ?? 91,
@@ -423,7 +471,10 @@ class _AddEditCustomerScreenState
                       const SizedBox(height: AppSpacing.md),
                       McTextField(
                         controller: _nameCtrl,
-                        hintText: 'Enter name',
+                        hintText: l10n.tr(
+                          'enter_name',
+                          defaultValue: 'Enter name',
+                        ),
                         prefixIcon: Icons.person_outline_rounded,
                         validator: (v) =>
                             Validators.requiredField(v, label: 'Name'),
@@ -491,10 +542,14 @@ class _AddEditCustomerScreenState
                                       color: AppColors.warning,
                                     ),
                                     const SizedBox(width: AppSpacing.sm),
-                                    const Expanded(
+                                    Expanded(
                                       child: Text(
-                                        'No products yet. You can still save this customer and assign a product later.',
-                                        style: TextStyle(
+                                        l10n.tr(
+                                          'no_products_yet_hint',
+                                          defaultValue:
+                                              'No products yet. You can still save this customer and assign a product later.',
+                                        ),
+                                        style: const TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w600,
                                           color: AppColors.controlNavy,
@@ -504,7 +559,12 @@ class _AddEditCustomerScreenState
                                     TextButton(
                                       onPressed: () =>
                                           ProductFormSheet.show(context),
-                                      child: const Text('Add Product'),
+                                      child: Text(
+                                        l10n.tr(
+                                          'add_product',
+                                          defaultValue: 'Add Product',
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -549,7 +609,10 @@ class _AddEditCustomerScreenState
                       const SizedBox(height: AppSpacing.md),
                       McTextField(
                         controller: _rateCtrl,
-                        hintText: 'Enter bottle rate',
+                        hintText: l10n.tr(
+                          'enter_bottle_rate',
+                          defaultValue: 'Enter bottle rate',
+                        ),
                         prefixIcon: Icons.star_border_rounded,
                         keyboardType:
                             const TextInputType.numberWithOptions(decimal: true),
@@ -557,7 +620,10 @@ class _AddEditCustomerScreenState
                       const SizedBox(height: AppSpacing.md),
                       McTextField(
                         controller: _balanceCtrl,
-                        hintText: 'Balance Jar of Previous Date',
+                        hintText: l10n.tr(
+                          'balance_jar_of_previous_date_079',
+                          defaultValue: 'Balance Jar of Previous Date',
+                        ),
                         prefixIcon: Icons.balance_rounded,
                         readOnly: _isEdit,
                         suffixWidget: _isEdit
@@ -593,7 +659,10 @@ class _AddEditCustomerScreenState
                           Expanded(
                             child: McTextField(
                               controller: _dispenserCtrl,
-                              hintText: 'Dispensers',
+                              hintText: l10n.tr(
+                                'dispensers_hint',
+                                defaultValue: 'Dispensers',
+                              ),
                               prefixIcon: Icons.local_drink_outlined,
                               keyboardType: TextInputType.number,
                               inputFormatters: [
@@ -606,7 +675,10 @@ class _AddEditCustomerScreenState
                             Expanded(
                               child: McTextField(
                                 controller: _depositCtrl,
-                                hintText: 'Deposit',
+                                hintText: l10n.tr(
+                                  'deposit_hint',
+                                  defaultValue: 'Deposit',
+                                ),
                                 prefixIcon: Icons.currency_rupee_rounded,
                                 keyboardType: TextInputType.number,
                               ),

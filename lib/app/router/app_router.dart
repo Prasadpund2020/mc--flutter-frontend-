@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/localization/app_localizations.dart';
-import '../../core/services/app_update_service.dart';
-import '../../core/services/launcher_service.dart';
 import 'app_drawer_provider.dart';
 import '../../features/auth/presentation/change_password_screen.dart';
 import '../../features/auth/presentation/forgot_password_screen.dart';
@@ -42,7 +40,6 @@ import '../../features/settings/presentation/help_support_screen.dart';
 import '../../features/settings/presentation/subscription_plans_screen.dart';
 import '../../features/settings/presentation/tutorials_screen.dart';
 import '../../shared/widgets/mc_widgets.dart';
-import '../config/app_constants.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import 'route_names.dart';
@@ -151,8 +148,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RouteNames.addCustomerPath,
         name: RouteNames.addCustomer,
-        builder: (context, state) => AddEditCustomerScreen(
-          existing: state.extra is CustomerItem ? state.extra as CustomerItem : null,
+        pageBuilder: (context, state) => _slideUpTransitionPage(
+          state: state,
+          child: AddEditCustomerScreen(
+            existing: state.extra is CustomerItem ? state.extra as CustomerItem : null,
+          ),
         ),
       ),
       GoRoute(
@@ -398,11 +398,6 @@ class _MainAppShellState extends ConsumerState<_MainAppShell> {
           icon: const Icon(Icons.translate_rounded, color: AppColors.surface),
           onPressed: () => LanguagePickerSheet.show(context),
         ),
-        IconButton(
-          tooltip: 'Component Showcase',
-          icon: const Icon(Icons.palette_outlined, color: AppColors.surface),
-          onPressed: () => context.push(RouteNames.designShowcasePath),
-        ),
       ],
       drawer: ref.watch(appDrawerBuilderProvider)(
         context,
@@ -467,90 +462,6 @@ class _SettingsHubScreen extends ConsumerWidget {
             ),
           ),
         ),
-        const SizedBox(height: AppSpacing.md),
-        if (session.role == AppUserRole.vendor) ...[
-          _SettingsTile(
-            icon: Icons.storefront_outlined,
-            title: l10n.tr('edit_profile_021', defaultValue: 'Edit Profile'),
-            onTap: () => context.push(RouteNames.editProfilePath),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _SettingsTile(
-            icon: Icons.water_drop_outlined,
-            title: l10n.tr('my_products_003', defaultValue: 'My Products'),
-            onTap: () => context.push(RouteNames.productsPath),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _SettingsTile(
-            icon: Icons.workspace_premium_outlined,
-            title: 'Subscription & Plans',
-            subtitle: session.usage?.subscriptionType,
-            onTap: () => context.push(RouteNames.subscriptionPlansPath),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-        ],
-        _SettingsTile(
-          icon: Icons.lock_reset_rounded,
-          title: l10n.tr(
-            'update_password_title',
-            defaultValue: 'Update Password',
-          ),
-          onTap: () => context.push(RouteNames.changePasswordPath),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        _SettingsTile(
-          icon: Icons.translate_rounded,
-          title: l10n.tr('change_language', defaultValue: 'Change Language'),
-          subtitle: l10n.languageCode.toUpperCase(),
-          onTap: () => LanguagePickerSheet.show(context),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        _SettingsTile(
-          icon: Icons.ondemand_video_outlined,
-          title: l10n.tr('how_to_use_024', defaultValue: 'How to Use'),
-          onTap: () => context.push(RouteNames.tutorialsPath),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        _SettingsTile(
-          icon: Icons.support_agent_rounded,
-          title: 'Help & Support',
-          onTap: () => context.push(RouteNames.helpSupportPath),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        _SettingsTile(
-          icon: Icons.system_update_rounded,
-          title: 'Check for App Updates',
-          onTap: () async {
-            final appType = session.role == AppUserRole.customer
-                ? 'customer'
-                : 'vendor';
-            await ref.read(appUpdateServiceProvider).promptUpdateIfAvailable(
-                  context: context,
-                  ref: ref,
-                  appType: appType,
-                );
-            if (context.mounted) {
-              McToast.showSuccess(context, 'Version check completed');
-            }
-          },
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        _SettingsTile(
-          icon: Icons.phone_rounded,
-          title: l10n.tr(
-            'call_us_9767713692_028',
-            defaultValue: 'Call Us 9767713692',
-          ),
-          onTap: () => ref
-              .read(launcherServiceProvider)
-              .callPhone(AppConstants.supportPhone),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        _SettingsTile(
-          icon: Icons.palette_outlined,
-          title: 'UI Component Showcase',
-          onTap: () => context.push(RouteNames.designShowcasePath),
-        ),
         const SizedBox(height: AppSpacing.lg),
         McSecondaryButton(
           label: l10n.tr('logout_027', defaultValue: 'Logout'),
@@ -562,33 +473,26 @@ class _SettingsHubScreen extends ConsumerWidget {
   }
 }
 
-class _SettingsTile extends StatelessWidget {
-  const _SettingsTile({
-    required this.icon,
-    required this.title,
-    required this.onTap,
-    this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: AppColors.skyTint,
-          child: Icon(icon, color: AppColors.primaryBlue, size: 20),
-        ),
-        title: Text(title, style: Theme.of(context).textTheme.titleMedium),
-        subtitle: subtitle != null ? Text(subtitle!) : null,
-        trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.mutedText),
-        onTap: onTap,
-      ),
-    );
-  }
+CustomTransitionPage<void> _slideUpTransitionPage({
+  required GoRouterState state,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 1),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
+      );
+    },
+  );
 }

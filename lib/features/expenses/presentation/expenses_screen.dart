@@ -77,6 +77,33 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     }
   }
 
+  static const Color _amberAccent = Color(0xFFD99B16);
+  static const Color _amberSoftBg = Color(0xFFFEF7E6);
+
+  IconData _iconForType(String type) {
+    final lower = type.toLowerCase();
+    if (lower.contains('fuel') ||
+        lower.contains('diesel') ||
+        lower.contains('petrol') ||
+        lower.contains('vehicle') ||
+        lower.contains('transport')) {
+      return Icons.local_shipping_outlined;
+    }
+    if (lower.contains('jar') ||
+        lower.contains('bottle') ||
+        lower.contains('water') ||
+        lower.contains('can')) {
+      return Icons.water_drop_outlined;
+    }
+    if (lower.contains('salary') ||
+        lower.contains('labour') ||
+        lower.contains('staff') ||
+        lower.contains('driver')) {
+      return Icons.person_outline_rounded;
+    }
+    return Icons.receipt_long_outlined;
+  }
+
   @override
   Widget build(BuildContext context) {
     final filter = ExpenseFilter(
@@ -86,7 +113,6 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     final expensesAsync = ref.watch(expensesListProvider(filter));
     final suggestions =
         ref.watch(expenseSuggestionsProvider).value ?? const ExpenseSuggestions();
-    final res = expensesAsync.value;
 
     return McScaffold(
       title: 'Expenses',
@@ -94,17 +120,22 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       actions: [
         IconButton(
           tooltip: 'Add Expense',
-          icon: const Icon(Icons.add_circle_outline_rounded, color: AppColors.surface),
+          icon: const Icon(
+            Icons.add_circle_outline_rounded,
+            color: AppColors.surface,
+          ),
           onPressed: () => _openExpenseForm(),
         ),
       ],
-      bottomWidget: McFabSummaryBar(
-        totalLabel: 'Total Expense',
-        totalValue: Formatters.currency(res?.totalAmount ?? 0),
-        balanceLabel: 'Records',
-        balanceValue: '${res?.items.length ?? 0}',
-        leadingIcon: Icons.receipt_outlined,
-        onAddPressed: () => _openExpenseForm(),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openExpenseForm(),
+        backgroundColor: AppColors.primaryBlue,
+        foregroundColor: AppColors.surface,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text(
+          'Add Expense',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
       ),
       body: Column(
         children: [
@@ -118,7 +149,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
             child: Column(
               children: [
                 McTextField(
-                  hintText: 'Search by type, employee or amount...',
+                  hintText: 'Search by type, employee or amount',
                   prefixIcon: Icons.search_rounded,
                   controller: _searchController,
                   onChanged: (_) => setState(() {}),
@@ -126,7 +157,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                 if (suggestions.types.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.sm),
                   SizedBox(
-                    height: 36,
+                    height: 34,
                     child: ListView(
                       scrollDirection: Axis.horizontal,
                       children: [
@@ -135,7 +166,8 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                           child: ChoiceChip(
                             label: const Text('All'),
                             selected: _selectedType == null,
-                            onSelected: (_) => setState(() => _selectedType = null),
+                            onSelected: (_) =>
+                                setState(() => _selectedType = null),
                           ),
                         ),
                         ...suggestions.types.map(
@@ -144,7 +176,8 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                             child: ChoiceChip(
                               label: Text(t),
                               selected: _selectedType == t,
-                              onSelected: (_) => setState(() => _selectedType = t),
+                              onSelected: (_) =>
+                                  setState(() => _selectedType = t),
                             ),
                           ),
                         ),
@@ -176,75 +209,340 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                     );
                   }
 
-                  return ListView.builder(
+                  final now = DateTime.now();
+                  final monthPrefix =
+                      '${now.year}-${now.month.toString().padLeft(2, '0')}';
+                  double thisMonthTotal = 0;
+                  final byHead = <String, double>{};
+                  for (final e in listRes.items) {
+                    if (e.expenseDate.startsWith(monthPrefix)) {
+                      thisMonthTotal += e.amount;
+                    }
+                    final head =
+                        e.type.trim().isEmpty ? 'Other' : e.type.trim();
+                    byHead[head] = (byHead[head] ?? 0) + e.amount;
+                  }
+                  final avgPerDay =
+                      now.day > 0 ? thisMonthTotal / now.day : 0.0;
+                  final topHeads = byHead.entries.toList()
+                    ..sort((a, b) => b.value.compareTo(a.value));
+                  final top5 = topHeads.take(5).toList();
+                  final maxHead = top5.isNotEmpty && top5.first.value > 0
+                      ? top5.first.value
+                      : 1.0;
+
+                  return ListView(
                     padding: const EdgeInsets.fromLTRB(
                       AppSpacing.lg,
                       AppSpacing.xs,
                       AppSpacing.lg,
-                      AppSpacing.xxl,
+                      96,
                     ),
-                    itemCount: listRes.items.length,
-                    itemBuilder: (context, idx) {
-                      final item = listRes.items[idx];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-                        child: ListTile(
-                          leading: const CircleAvatar(
-                            backgroundColor: AppColors.skyTint,
-                            child: Icon(
-                              Icons.receipt_outlined,
-                              color: AppColors.primaryBlue,
-                              size: 20,
+                    children: [
+                      Card(
+                        margin: EdgeInsets.zero,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: AppSpacing.md,
+                          ),
+                          child: IntrinsicHeight(
+                            child: Row(
+                              children: [
+                                _ExpenseKpiCell(
+                                  value: Formatters.currency(listRes.totalAmount),
+                                  label: 'Total expense',
+                                  valueColor: AppColors.danger,
+                                ),
+                                const VerticalDivider(
+                                  width: 1,
+                                  color: AppColors.border,
+                                ),
+                                _ExpenseKpiCell(
+                                  value: Formatters.currency(thisMonthTotal),
+                                  label: 'This month',
+                                  valueColor: AppColors.controlNavy,
+                                ),
+                                const VerticalDivider(
+                                  width: 1,
+                                  color: AppColors.border,
+                                ),
+                                _ExpenseKpiCell(
+                                  value: '${listRes.items.length}',
+                                  label: 'Records',
+                                  valueColor: AppColors.controlNavy,
+                                ),
+                                const VerticalDivider(
+                                  width: 1,
+                                  color: AppColors.border,
+                                ),
+                                _ExpenseKpiCell(
+                                  value: Formatters.currency(avgPerDay),
+                                  label: 'Avg / day',
+                                  valueColor: AppColors.controlNavy,
+                                ),
+                              ],
                             ),
                           ),
-                          title: Text(
-                            item.type,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          subtitle: Text(
-                            '${item.expenseDate}'
-                            '${item.employeeName.isNotEmpty ? ' • ${item.employeeName}' : ''}',
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                Formatters.currency(item.amount),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.controlNavy,
+                        ),
+                      ),
+                      if (top5.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        Card(
+                          margin: EdgeInsets.zero,
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.lg),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Top expense heads',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.controlNavy,
+                                  ),
                                 ),
-                              ),
-                              IconButton(
-                                tooltip: 'Edit',
-                                icon: const Icon(
-                                  Icons.edit_outlined,
-                                  size: 19,
-                                  color: AppColors.primaryBlue,
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'Where the money goes',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.mutedText,
+                                  ),
                                 ),
-                                onPressed: () =>
-                                    _openExpenseForm(existing: item),
-                              ),
-                              IconButton(
-                                tooltip: 'Delete',
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 19,
-                                  color: AppColors.danger,
-                                ),
-                                onPressed: () => _confirmDelete(item),
-                              ),
-                            ],
+                                const SizedBox(height: AppSpacing.md),
+                                for (var i = 0; i < top5.length; i++) ...[
+                                  if (i > 0)
+                                    const SizedBox(height: AppSpacing.sm + 2),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          top5[i].key,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.controlNavy,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: AppSpacing.sm),
+                                      Text(
+                                        Formatters.currency(top5[i].value),
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.controlNavy,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(
+                                      AppSpacing.radiusPill,
+                                    ),
+                                    child: LinearProgressIndicator(
+                                      value: (top5[i].value / maxHead)
+                                          .clamp(0.0, 1.0),
+                                      minHeight: 6,
+                                      backgroundColor: AppColors.background,
+                                      valueColor:
+                                          const AlwaysStoppedAnimation<Color>(
+                                        _amberAccent,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         ),
-                      );
-                    },
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      Card(
+                        margin: EdgeInsets.zero,
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          children: [
+                            for (var i = 0;
+                                i < listRes.items.length;
+                                i++) ...[
+                              if (i > 0)
+                                const Divider(
+                                  height: 1,
+                                  color: AppColors.border,
+                                ),
+                              _ExpenseListRow(
+                                item: listRes.items[i],
+                                icon: _iconForType(listRes.items[i].type),
+                                iconBg: _amberSoftBg,
+                                iconColor: _amberAccent,
+                                onTap: () => _openExpenseForm(
+                                  existing: listRes.items[i],
+                                ),
+                                onDelete: () =>
+                                    _confirmDelete(listRes.items[i]),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ExpenseKpiCell extends StatelessWidget {
+  const _ExpenseKpiCell({
+    required this.value,
+    required this.label,
+    required this.valueColor,
+  });
+
+  final String value;
+  final String label;
+  final Color valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: valueColor,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.mutedText,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExpenseListRow extends StatelessWidget {
+  const _ExpenseListRow({
+    required this.item,
+    required this.icon,
+    required this.iconBg,
+    required this.iconColor,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final ExpenseItem item;
+  final IconData icon;
+  final Color iconBg;
+  final Color iconColor;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitleParts = <String>[
+      if (item.employeeName.trim().isNotEmpty) item.employeeName.trim(),
+      if (item.expenseDate.trim().isNotEmpty) item.expenseDate.trim(),
+    ];
+
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm + 4,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: iconBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: iconColor, size: 19),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.type,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.controlNavy,
+                    ),
+                  ),
+                  if (subtitleParts.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitleParts.join(' • '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.mutedText,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Text(
+              '- ${Formatters.currency(item.amount)}',
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.danger,
+              ),
+            ),
+            IconButton(
+              tooltip: 'Delete',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(
+                Icons.delete_outline_rounded,
+                size: 18,
+                color: AppColors.mutedText,
+              ),
+              onPressed: onDelete,
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../core/localization/app_localizations.dart';
 
-/// Primary 4-tab bottom navigation bar (`Customers`, `Daily Entries`, `Reports`, `Settings`).
-class McBottomNav extends StatelessWidget {
+/// Primary 4-tab bottom navigation bar (`Customers`, `Cards`, `Reports`, `Settings`).
+class McBottomNav extends ConsumerWidget {
   const McBottomNav({
     super.key,
     required this.currentIndex,
@@ -15,7 +17,13 @@ class McBottomNav extends StatelessWidget {
   final String firstTabLabel;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = ref.watch(l10nProvider);
+    final isDashboardFirst = firstTabLabel == 'Dashboard';
+    final translatedFirstLabel = isDashboardFirst
+        ? l10n.tr('nav_dashboard', defaultValue: 'Dashboard')
+        : l10n.tr('nav_customers', defaultValue: 'Customers');
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -36,32 +44,41 @@ class McBottomNav extends StatelessWidget {
         destinations: [
           NavigationDestination(
             icon: Icon(
-              firstTabLabel == 'Dashboard'
+              isDashboardFirst
                   ? Icons.dashboard_outlined
                   : Icons.groups_outlined,
             ),
             selectedIcon: Icon(
-              firstTabLabel == 'Dashboard'
+              isDashboardFirst
                   ? Icons.dashboard_rounded
                   : Icons.groups_rounded,
               color: AppColors.primaryBlue,
             ),
-            label: firstTabLabel,
+            label: translatedFirstLabel,
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.edit_calendar_outlined),
-            selectedIcon: Icon(Icons.edit_calendar_rounded, color: AppColors.primaryBlue),
-            label: 'Entries',
+          NavigationDestination(
+            icon: const Icon(Icons.credit_card_outlined),
+            selectedIcon: const Icon(
+              Icons.credit_card_rounded,
+              color: AppColors.primaryBlue,
+            ),
+            label: l10n.tr('nav_cards', defaultValue: 'Cards'),
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.bar_chart_outlined),
-            selectedIcon: Icon(Icons.bar_chart_rounded, color: AppColors.primaryBlue),
-            label: 'Reports',
+          NavigationDestination(
+            icon: const Icon(Icons.bar_chart_outlined),
+            selectedIcon: const Icon(
+              Icons.bar_chart_rounded,
+              color: AppColors.primaryBlue,
+            ),
+            label: l10n.tr('nav_reports', defaultValue: 'Reports'),
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings_rounded, color: AppColors.primaryBlue),
-            label: 'Settings',
+          NavigationDestination(
+            icon: const Icon(Icons.settings_outlined),
+            selectedIcon: const Icon(
+              Icons.settings_rounded,
+              color: AppColors.primaryBlue,
+            ),
+            label: l10n.tr('nav_settings', defaultValue: 'Settings'),
           ),
         ],
       ),

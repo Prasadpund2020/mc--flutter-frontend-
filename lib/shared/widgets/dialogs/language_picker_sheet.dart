@@ -66,21 +66,25 @@ class LanguagePickerSheet extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.md),
               Flexible(
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var index = 0;
-                          index < kSupportedLanguages.length;
-                          index++) ...[
-                        if (index > 0) const SizedBox(height: AppSpacing.xs),
-                        Builder(
-                          builder: (context) {
-                            final lang = kSupportedLanguages[index];
-                            final selected = lang.code == currentCode;
-                            return ListTile(
-                              shape: RoundedRectangleBorder(
+                child: Scrollbar(
+                  thumbVisibility: true,
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var index = 0;
+                            index < kSupportedLanguages.length;
+                            index++) ...[
+                          if (index > 0) const SizedBox(height: AppSpacing.xs),
+                          Builder(
+                            builder: (context) {
+                              final lang = kSupportedLanguages[index];
+                              final selected = lang.code == currentCode;
+                              return ListTile(
+                                dense: true,
+                                shape: RoundedRectangleBorder(
                                 borderRadius:
                                     BorderRadius.circular(AppSpacing.radiusMd),
                                 side: BorderSide(
@@ -122,6 +126,7 @@ class LanguagePickerSheet extends ConsumerWidget {
                     ],
                   ),
                 ),
+              ),
               ),
             ],
           ),

@@ -140,34 +140,51 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final countriesAsync = ref.watch(countriesProvider);
     final textTheme = Theme.of(context).textTheme;
 
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
     return Scaffold(
       backgroundColor: AppColors.surface,
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            Stack(
-              children: [
-                McWaveHeroHeader(
-                  title: l10n.tr('monthly_cards_000', defaultValue: AppConstants.appName),
-                  logoSize: 72,
-                  compact: true,
-                ),
-                Positioned(
-                  top: MediaQuery.paddingOf(context).top + AppSpacing.xs,
-                  left: AppSpacing.xs,
-                  child: IconButton(
-                    icon: const Icon(Icons.arrow_back_rounded, color: AppColors.surface),
-                    onPressed: () {
-                      if (_stepSelectPlan) {
-                        setState(() => _stepSelectPlan = false);
-                      } else {
-                        context.pop();
-                      }
-                    },
+      body: Column(
+        children: [
+          Container(
+            height: topPadding,
+            decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.only(bottom: bottomInset + AppSpacing.lg),
+              child: Column(
+                children: [
+                  Stack(
+                    children: [
+                      MediaQuery.removePadding(
+                        context: context,
+                        removeTop: true,
+                        child: McWaveHeroHeader(
+                          title: l10n.tr('monthly_cards_000', defaultValue: AppConstants.appName),
+                          logoSize: 72,
+                          compact: true,
+                        ),
+                      ),
+                      Positioned(
+                        top: AppSpacing.xs,
+                        left: AppSpacing.xs,
+                        child: IconButton(
+                          tooltip: 'Back',
+                          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.surface),
+                          onPressed: () {
+                            if (_stepSelectPlan) {
+                              setState(() => _stepSelectPlan = false);
+                            } else {
+                              context.pop();
+                            }
+                          },
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.xl,
@@ -179,8 +196,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ? _buildPlanSelectionStep(context, authState.isLoading)
                   : _buildDetailsStep(context, l10n, countriesAsync, authState.isLoading, textTheme),
             ),
-          ],
-        ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -211,14 +231,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Join us and get started',
+            l10n.tr(
+              'join_us_started',
+              defaultValue: 'Join us and get started',
+            ),
             style: textTheme.bodyMedium,
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.lg),
           McTextField(
             controller: _nameController,
-            hintText: 'Firm / Shop / Company Name',
+            hintText: l10n.tr(
+              'firm_name_hint',
+              defaultValue: 'Firm / Shop / Company Name',
+            ),
             prefixIcon: Icons.storefront_outlined,
             textInputAction: TextInputAction.next,
             validator: (v) =>
@@ -238,7 +264,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 }
               }
               return McDropdownField<CountryItem>(
-                hintText: 'Select Country',
+                hintText: l10n.tr('select_country', defaultValue: 'Select Country'),
                 prefixIcon: Icons.public_rounded,
                 value: _selectedCountry,
                 validator: (v) =>
@@ -255,11 +281,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 },
               );
             },
-            loading: () => const Row(
+            loading: () => Row(
               children: [
-                Expanded(child: LinearProgressIndicator()),
-                SizedBox(width: AppSpacing.sm),
-                Text('Loading countries...', style: TextStyle(fontSize: 12)),
+                const Expanded(child: LinearProgressIndicator()),
+                const SizedBox(width: AppSpacing.sm),
+                Text(
+                  l10n.tr('loading_countries', defaultValue: 'Loading countries...'),
+                  style: const TextStyle(fontSize: 12),
+                ),
               ],
             ),
             error: (_, _) => InkWell(
@@ -285,7 +314,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           if (statesAsync != null)
             statesAsync.when(
               data: (states) => McDropdownField<StateItem>(
-                hintText: 'Select State',
+                hintText: l10n.tr('select_state', defaultValue: 'Select State'),
                 prefixIcon: Icons.location_on_outlined,
                 value: _selectedState,
                 items: states
@@ -298,11 +327,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   });
                 },
               ),
-              loading: () => const Row(
+              loading: () => Row(
                 children: [
-                  Expanded(child: LinearProgressIndicator()),
-                  SizedBox(width: AppSpacing.sm),
-                  Text('Loading states...', style: TextStyle(fontSize: 12)),
+                  const Expanded(child: LinearProgressIndicator()),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    l10n.tr('loading_states', defaultValue: 'Loading states...'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ],
               ),
               error: (err, _) => InkWell(
@@ -329,7 +361,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           if (citiesAsync != null)
             citiesAsync.when(
               data: (cities) => McDropdownField<CityItem>(
-                hintText: 'Select City',
+                hintText: l10n.tr('select_city', defaultValue: 'Select City'),
                 prefixIcon: Icons.location_city_outlined,
                 value: _selectedCity,
                 items: cities
@@ -337,11 +369,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     .toList(),
                 onChanged: (city) => setState(() => _selectedCity = city),
               ),
-              loading: () => const Row(
+              loading: () => Row(
                 children: [
-                  Expanded(child: LinearProgressIndicator()),
-                  SizedBox(width: AppSpacing.sm),
-                  Text('Loading cities...', style: TextStyle(fontSize: 12)),
+                  const Expanded(child: LinearProgressIndicator()),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    l10n.tr('loading_cities', defaultValue: 'Loading cities...'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ],
               ),
               error: (err, _) => InkWell(
@@ -367,14 +402,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           McPhoneField(
             controller: _phoneController,
             countryCode: '+${_selectedCountry?.phonecode ?? 91}',
-            hintText: 'Phone Number',
+            hintText: l10n.tr('phone_number', defaultValue: 'Phone Number'),
             onChanged: _checkPhoneUnique,
             validator: (v) => _phoneTakenError ?? Validators.phone(v),
           ),
           const SizedBox(height: AppSpacing.md),
           McTextField(
             controller: _emailController,
-            hintText: 'Email',
+            hintText: l10n.tr('email_hint', defaultValue: 'Email'),
             prefixIcon: Icons.email_outlined,
             keyboardType: TextInputType.emailAddress,
             onChanged: _checkEmailUnique,
@@ -383,7 +418,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           const SizedBox(height: AppSpacing.md),
           McTextField(
             controller: _passwordController,
-            hintText: 'Password',
+            hintText: l10n.tr('password_143', defaultValue: 'Password'),
             prefixIcon: Icons.lock_outline_rounded,
             isPassword: true,
             validator: (v) => Validators.password(v, minLength: 6),
@@ -391,7 +426,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           const SizedBox(height: AppSpacing.md),
           McTextField(
             controller: _confirmController,
-            hintText: 'Confirm Password',
+            hintText: l10n.tr('confirm_password', defaultValue: 'Confirm Password'),
             prefixIcon: Icons.lock_outline_rounded,
             isPassword: true,
             validator: (v) =>
@@ -399,7 +434,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           ),
           const SizedBox(height: AppSpacing.lg),
           McPrimaryButton(
-            label: 'Signup',
+            label: l10n.tr('signup_btn', defaultValue: 'Signup'),
             icon: Icons.person_add_alt_1_rounded,
             isLoading: isLoading,
             onPressed: _onSignupPressed,
@@ -408,12 +443,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('Already have an account?', style: textTheme.bodyMedium),
+              Text(
+                l10n.tr(
+                  'already_have_account',
+                  defaultValue: 'Already have an account?',
+                ),
+                style: textTheme.bodyMedium,
+              ),
               TextButton(
                 onPressed: () => context.pop(),
-                child: const Text(
-                  'Login',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                child: Text(
+                  l10n.tr('login_btn', defaultValue: 'Login'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
             ],

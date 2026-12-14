@@ -11,6 +11,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../../customers/data/models/customer_models.dart';
+import '../../customers/presentation/qr_scanner_screen.dart';
 import '../../customers/providers/customer_providers.dart';
 import '../data/models/card_models.dart';
 import '../providers/card_providers.dart';
@@ -72,7 +73,7 @@ class _DailyEntriesScreenState extends ConsumerState<DailyEntriesScreen> {
   }
 
   Future<void> _scanCustomerQr(List<CustomerItem> customers) async {
-    final scanned = await context.push<String>(RouteNames.qrScannerPath);
+    final scanned = await QrScannerScreen.show(context);
     if (!mounted || scanned == null || scanned.isEmpty) return;
 
     final digits = scanned.replaceAll(RegExp(r'\D'), '');
@@ -659,18 +660,59 @@ class _CustomerDailyCard extends StatelessWidget {
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Material(
-                    color: AppColors.primaryBlue,
-                    shape: const CircleBorder(),
+                    color: AppColors.skyTint,
+                    shape: StadiumBorder(
+                      side: BorderSide(
+                        color: AppColors.primaryBlue.withValues(alpha: 0.35),
+                      ),
+                    ),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
-                      onTap: onQuickAdd,
-                      child: const SizedBox(
-                        width: 36,
-                        height: 36,
-                        child: Icon(
-                          Icons.add_rounded,
-                          color: AppColors.surface,
-                          size: 22,
+                      onTap: onOpenCard,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.credit_card_rounded,
+                              color: AppColors.primaryBlue,
+                              size: 16,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Card',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryBlue,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs + 2),
+                  Tooltip(
+                    message: 'Add Entry',
+                    child: Material(
+                      color: AppColors.primaryBlue,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: onQuickAdd,
+                        child: const SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: Icon(
+                            Icons.add_rounded,
+                            color: AppColors.surface,
+                            size: 22,
+                          ),
                         ),
                       ),
                     ),
