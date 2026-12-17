@@ -1,3 +1,4 @@
+import '../../../../core/services/business_timezone.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/session_notifier.dart';
 import '../../../../core/network/api_client.dart';
@@ -19,6 +20,7 @@ class AuthRepository {
       ApiEndpoints.vendorLogin,
       skipAuth: true,
       data: {
+        'timezone': ?await BusinessTimezone.current(),
         'identifier': identifier.trim(),
         'password': password,
         if (gcm != null && gcm.isNotEmpty) 'gcm': gcm,
@@ -110,6 +112,7 @@ class AuthRepository {
       ApiEndpoints.vendorRegister,
       skipAuth: true,
       data: {
+        'timezone': ?await BusinessTimezone.current(),
         'name': name.trim(),
         'email': email.trim(),
         'contact': contact.trim(),

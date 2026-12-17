@@ -9,6 +9,22 @@ class DriverRepository {
 
   final ApiClient _client;
 
+  Future<List<DirectReceipt>> directReceipts() async {
+    final response = await _client.get<List<DirectReceipt>>(
+      ApiEndpoints.directReceipts,
+      parser: (data) => (data as List).map((e) =>
+          DirectReceipt.fromJson(e as Map<String, dynamic>)).toList(),
+    );
+    return response.data;
+  }
+
+  Future<void> decideReceipt(int id, bool verified) async {
+    await _client.post<void>('${ApiEndpoints.directReceipts}/$id',
+      data: {'decision': verified ? 'verified' : 'rejected'},
+      parser: (_) {},
+    );
+  }
+
   Future<List<DriverItem>> listDrivers() async {
     final res = await _client.get<List<DriverItem>>(
       ApiEndpoints.drivers,

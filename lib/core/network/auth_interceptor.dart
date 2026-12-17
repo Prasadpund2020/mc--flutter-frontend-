@@ -1,19 +1,37 @@
 import 'dart:async';
+
 import 'package:dio/dio.dart';
+
 import '../storage/secure_storage_service.dart';
 import 'api_endpoints.dart';
 
 /// Attaches Bearer JWTs and performs single-flight `/auth/refresh` rotation on `401`.
 class AuthInterceptor extends Interceptor {
   AuthInterceptor({
+    this.isCurrent,
     required this.storage,
     required this.retryDio,
     required this.onSessionExpired,
   });
 
+  final bool Function()? isCurrent;
+  bool get _active => isCurrent?.call() ?? true;
+
+  DioException _cancelled(RequestOptions request) => DioException(
+    requestOptions: request,
+    type: DioExceptionType.cancel,
+    message: 'Session changed',
+  );
+
+  @override
+  void onResponse(Response response, ResponseInterceptorHandler handler) {
+    if (!_active) return handler.reject(_cancelled(response.requestOptions));
+    handler.next(response);
+  }
+
   final SecureStorageService storage;
   final Dio retryDio;
-  final void Function() onSessionExpired;
+  final Future<void> Function() onSessionExpired;
 
   Completer<String?>? _refreshCompleter;
 
@@ -36,6 +54,7 @@ class AuthInterceptor extends Interceptor {
         options.headers['Authorization'] = 'Bearer $token';
       }
     }
+    if (!_active) return handler.reject(_cancelled(options));
     handler.next(options);
   }
 
@@ -47,7 +66,9 @@ class AuthInterceptor extends Interceptor {
     final statusCode = err.response?.statusCode;
     final request = err.requestOptions;
 
-    final shouldSkipRefresh = statusCode != 401 ||
+    if (!_active) return handler.next(_cancelled(request));
+    final shouldSkipRefresh =
+        statusCode != 401 ||
         request.extra['_retried'] == true ||
         request.extra['skipAuth'] == true ||
         _noRefreshPaths.contains(request.path);
@@ -57,9 +78,14 @@ class AuthInterceptor extends Interceptor {
     }
 
     final newToken = await _refreshAccessToken();
+    if (!_active) return handler.next(_cancelled(request));
     if (newToken == null || newToken.isEmpty) {
-      await storage.clearTokens();
-      onSessionExpired();
+      // SessionNotifier owns both credential and profile cleanup.
+      try {
+        await onSessionExpired();
+      } catch (error) {
+        return handler.next(err.copyWith(error: error));
+      }
       return handler.next(err);
     }
 
@@ -68,6 +94,7 @@ class AuthInterceptor extends Interceptor {
 
     try {
       final response = await retryDio.fetch<dynamic>(request);
+      if (!_active) return handler.next(_cancelled(request));
       return handler.resolve(response);
     } on DioException catch (retryErr) {
       return handler.next(retryErr);
@@ -84,7 +111,7 @@ class AuthInterceptor extends Interceptor {
 
     try {
       final refreshToken = await storage.getRefreshToken();
-      if (refreshToken == null || refreshToken.isEmpty) {
+      if (!_active || refreshToken == null || refreshToken.isEmpty) {
         completer.complete(null);
         return null;
       }
@@ -98,7 +125,8 @@ class AuthInterceptor extends Interceptor {
       if (data is Map<String, dynamic>) {
         final nextAccess = data['accessToken'] as String?;
         final nextRefresh = data['refreshToken'] as String?;
-        if (nextAccess != null &&
+        if (_active &&
+            nextAccess != null &&
             nextAccess.isNotEmpty &&
             nextRefresh != null &&
             nextRefresh.isNotEmpty) {

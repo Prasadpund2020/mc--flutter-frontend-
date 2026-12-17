@@ -1,6 +1,11 @@
+import '../../../core/services/pending_save.dart';
+import 'jar_conflict_dialog.dart';
+import 'package:flutter/services.dart';
+import '../../products/providers/product_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../app/router/route_names.dart';
 import '../../../app/router/session_notifier.dart';
 import '../../../app/theme/app_colors.dart';
@@ -13,7 +18,7 @@ import '../../auth/providers/auth_providers.dart';
 import '../../customers/data/models/customer_models.dart';
 import '../../customers/presentation/qr_scanner_screen.dart';
 import '../../customers/providers/customer_providers.dart';
-import '../../payments/providers/payment_providers.dart';
+import '../../payments/presentation/payment_method_fields.dart';
 import '../data/models/card_models.dart';
 import '../providers/card_providers.dart';
 import 'customer_monthly_card_screen.dart';
@@ -23,12 +28,14 @@ Future<bool?> showQuickEntrySheet(
   BuildContext context, {
   required CustomerItem customer,
   required DateTime initialDate,
+  int? orderId,
   int? initialProductId,
   num? initialPurchaseQty,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    enableDrag: false,
     backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(
@@ -38,6 +45,7 @@ Future<bool?> showQuickEntrySheet(
     builder: (ctx) => _QuickEntrySheet(
       customer: customer,
       initialDate: initialDate,
+      orderId: orderId,
       initialProductId: initialProductId,
       initialPurchaseQty: initialPurchaseQty,
     ),
@@ -833,12 +841,14 @@ class _QuickEntrySheet extends ConsumerStatefulWidget {
   const _QuickEntrySheet({
     required this.customer,
     required this.initialDate,
+    this.orderId,
     this.initialProductId,
     this.initialPurchaseQty,
   });
 
   final CustomerItem customer;
   final DateTime initialDate;
+  final int? orderId;
   final int? initialProductId;
   final num? initialPurchaseQty;
 
@@ -856,9 +866,30 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
   );
   final _emptyController = TextEditingController(text: '0');
   final _paymentController = TextEditingController();
+  final _paymentNote = TextEditingController(text: 'Cash');
+  String _paymentMode = 'cash';
+  String? _recipient;
+  bool _showPaymentFields = false;
   late final TextEditingController _balanceController = TextEditingController(
-    text: '${widget.customer.balanceCan + (widget.initialPurchaseQty?.toInt() ?? 1)}',
+    text:
+        '${widget.customer.balanceCan + (widget.initialPurchaseQty?.toInt() ?? 1)}',
   );
+
+  PendingDelivery? _selectedOrder;
+  bool _separate = false;
+  bool _saving = false;
+  int? get _orderId => widget.orderId ?? _selectedOrder?.id;
+
+  void _choose(PendingDelivery? order, CardEntryPreview preview) {
+    setState(() {
+      if (order != null || _selectedOrder != null) {
+        _soldController.text = (order?.qty ?? 1).toString();
+      }
+      _selectedOrder = order;
+      _separate = order == null;
+      _syncAutoBalance(preview);
+    });
+  }
 
   CustomerProductAssignment? _selectedProduct;
   late DateTime _selectedDate = widget.initialDate;
@@ -872,6 +903,7 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
     _soldController.dispose();
     _emptyController.dispose();
     _paymentController.dispose();
+    _paymentNote.dispose();
     _balanceController.dispose();
     super.dispose();
   }
@@ -882,15 +914,17 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
 
   void _syncAutoBalance(CardEntryPreview? preview) {
     if (_balanceEditedManually) return;
-    final projected = preview?.projectedBalance(
-          sold: _soldQty,
-          empty: _emptyQty,
-        ) ??
+    final projected =
+        preview?.projectedBalance(sold: _soldQty, empty: _emptyQty) ??
         (widget.customer.balanceCan + _soldQty - _emptyQty);
     _balanceController.text = '$projected';
   }
 
   void _stepSold(int delta, CardEntryPreview? preview) {
+    if (delta > 0 && preview != null && _soldQty >= preview.currentStock) {
+      McToast.showInfo(context, 'Insufficient stock. Only ${preview.currentStock} available.');
+      return;
+    }
     final next = (_soldQty + delta).clamp(0, 9999);
     setState(() {
       _soldController.text = '$next';
@@ -904,6 +938,41 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
       _emptyController.text = '$next';
       _syncAutoBalance(preview);
     });
+  }
+
+  Future<void> _addStock(CardEntryPreview preview) async {
+    String input = '';
+    final quantity = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Add stock: ${preview.productName}'),
+        content: TextField(
+          autofocus: true, onChanged: (value) => input = value, keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: const InputDecoration(labelText: 'Additional available units'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () {
+            final n = int.tryParse(input);
+            if (n != null && n > 0 && n <= 2147483647 - preview.currentStock) {
+              Navigator.pop(ctx, n);
+            } else {
+              McToast.showError(ctx, 'Enter a valid positive quantity');
+            }
+          }, child: const Text('Add stock')),
+        ],
+      ),
+    );
+    if (!mounted || quantity == null) return;
+    setState(() => _saving = true);
+    final ok = await ref.read(productControllerProvider.notifier).addStock(
+      productId: preview.productId, stock: quantity,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    ref.invalidate(cardPreviewProvider);
+    if (!ok) McToast.showError(context, extractErrorMessage(ref.read(productControllerProvider).error ?? 'Stock update failed'));
   }
 
   Future<void> _submit(
@@ -928,12 +997,68 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
 
     final rawPay = _paymentController.text.trim();
     final paymentAmt = rawPay.isEmpty ? 0 : (num.tryParse(rawPay) ?? -1);
-    if (paymentAmt < 0) {
-      McToast.showError(context, 'Enter valid payment amount');
+    if (!paymentAmt.isFinite ||
+        paymentAmt < 0 ||
+        (rawPay.isNotEmpty && paymentAmt > 0 && paymentAmt < 0.01)) {
+      McToast.showError(context, 'Enter an amount of at least 0.01');
       return;
     }
 
-    final saved = await ref.read(cardControllerProvider.notifier).createCardEntry(
+    final recipient = ref.read(sessionProvider).role == AppUserRole.driver
+        ? (_paymentMode == 'cash' ? 'driver' : _recipient)
+        : null;
+    if (paymentAmt > 0 && ref.read(sessionProvider).role == AppUserRole.driver && recipient == null) {
+      McToast.showError(context, 'Choose who received the payment.');
+      return;
+    }
+
+    if (_saving) return;
+    if (preview == null || !sold.isFinite || sold != sold.truncate()) {
+      McToast.showError(context, 'Check the price and enter a whole quantity.');
+      return;
+    }
+    final order = preview.pendingOrders.where((o) => o.id == _orderId).firstOrNull;
+    final changed = order != null && ((order.quotedGst ?? 0) != preview.gstPercent ||
+        (order.quotedRate != null && order.quotedRate != preview.rate));
+    if (changed) {
+      final confirm = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+        title: const Text('Order price changed'),
+        content: Text('The new total is ${Formatters.currency(preview.totalFor(sold))}. Confirm the amount with the customer before saving.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Go back')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Customer agreed')),
+        ],
+      ));
+      if (!mounted || confirm != true) return;
+    }
+    if (_orderId != null && preview.existingQuantities.contains(sold)) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Similar delivery found'),
+          content: Text('A delivery of $sold x ${activeProduct.productName} for ${customer.name} was already recorded on ${Formatters.displayDate(_selectedDate)}. Only continue if this was another delivery.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Go back')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add another entry')),
+          ],
+        ),
+      );
+      if (!mounted || proceed != true || _saving) return;
+    }
+    setState(() => _saving = true);
+    final saved = await ref
+        .read(cardControllerProvider.notifier)
+        .createCardEntry(
+          payment: paymentAmt > 0 ? {
+            'amount': paymentAmt,
+            'paymentMode': _paymentMode,
+            'recipient': ?recipient,
+            'paymentText': _paymentNote.text.trim(),
+          } : null,
+          expectedGst: preview.gstPercent,
+          expectedRate: preview.rate,
+          priceConfirmed: changed,
+          orderId: _orderId,
           customerId: customer.customerId,
           productId: activeProduct.productId,
           purchaseCan: sold,
@@ -944,7 +1069,14 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
     if (!mounted) return;
     final state = ref.read(cardControllerProvider);
     if (state.hasError || saved == null) {
+      setState(() => _saving = false);
+      ref.invalidate(cardPreviewProvider);
       final err = state.error ?? 'Failed to save entry';
+      if (err is SavePending) {
+        if (err.submitted) Navigator.of(context).pop();
+        return;
+      }
+      if (showJarConflict(context, ref, err)) return;
       await McToast.showPlanAwareError(
         context,
         error: err,
@@ -953,25 +1085,13 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
       return;
     }
 
-    if (paymentAmt > 0) {
-      final paySaved =
-          await ref.read(paymentControllerProvider.notifier).recordPayment(
-                customerId: customer.customerId,
-                amount: paymentAmt,
-                date: _isoDate,
-                paymentMode: 'cash',
-              );
-      if (!mounted) return;
-      if (paySaved == null) {
-        final payErr = ref.read(paymentControllerProvider).error;
-        McToast.showError(
-          context,
-          payErr != null
-              ? 'Entry saved, but payment failed: ${extractErrorMessage(payErr)}'
-              : 'Entry saved, but payment could not be recorded',
-        );
-      }
-    }
+    final pending = paymentAmt > 0 && recipient == 'vendor';
+    if (pending) McToast.showSuccess(context, 'Delivery saved. Payment awaits vendor verification.');
+    final receipt = pending
+        ? '\nAwaiting vendor verification: ${Formatters.currency(paymentAmt)}'
+        : paymentAmt > 0
+        ? '\nPaid: ${Formatters.currency(paymentAmt)}\nMode: ${_paymentMode.toUpperCase()}'
+        : '';
 
     final contact = customer.contact ?? '';
     if (_shareOnWhatsApp && contact.isNotEmpty) {
@@ -981,12 +1101,17 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
           'Sold: ${saved.purchaseCan.toStringAsFixed(saved.purchaseCan % 1 == 0 ? 0 : 1)}\n'
           '${saved.returnable ? 'Empty Returned: ${saved.emptyCan}\nBottle Balance: ${saved.balanceCan}\n' : ''}'
           'Amount: ${Formatters.currency(saved.amount)}'
-          '${paymentAmt > 0 ? '\nPaid: ${Formatters.currency(paymentAmt)}' : ''}\n'
+          '$receipt\n'
           '- Monthly Cards';
-      await ref.read(launcherServiceProvider).openWhatsApp(
-            phoneDigits: contact,
-            message: msg,
-          );
+      try {
+        await ref.read(launcherServiceProvider).openWhatsApp(
+          phoneDigits: contact,
+          message: msg,
+        );
+      } catch (_) {
+        // Sharing is optional. Never leave a saved delivery open for resubmission.
+        if (mounted) McToast.showError(context, 'Could not open WhatsApp');
+      }
     }
 
     if (!mounted) return;
@@ -996,12 +1121,13 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = ref.watch(l10nProvider);
-    final isSubmitting = ref.watch(cardControllerProvider).isLoading ||
-        ref.watch(paymentControllerProvider).isLoading;
+    final isSubmitting =
+        ref.watch(cardControllerProvider).isLoading;
     final customer = widget.customer;
 
-    final productsAsync =
-        ref.watch(customerProductsProvider(customer.customerId));
+    final productsAsync = ref.watch(
+      customerProductsProvider(customer.customerId),
+    );
     final customerProducts =
         productsAsync.value ?? const <CustomerProductAssignment>[];
 
@@ -1011,10 +1137,10 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
           _selectedProduct?.productId ?? widget.initialProductId;
       final idx = targetProductId == null
           ? -1
-          : customerProducts.indexWhere(
-              (p) => p.productId == targetProductId,
-            );
-      activeProduct = idx >= 0
+          : customerProducts.indexWhere((p) => p.productId == targetProductId);
+      activeProduct = widget.orderId != null && idx < 0
+          ? null
+          : idx >= 0
           ? customerProducts[idx]
           : customerProducts.firstWhere(
               (p) => p.defaultProduct,
@@ -1034,6 +1160,21 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
           )
         : null;
     final preview = previewAsync?.value;
+    final locked = _orderId != null;
+    final ready =
+        preview != null &&
+        previewAsync?.isLoading == false &&
+        previewAsync?.hasError == false &&
+        !productsAsync.isLoading &&
+        !productsAsync.hasError;
+    final orders = preview?.pendingOrders ?? const <PendingDelivery>[];
+    final matches = orders.any((o) => o.id == _orderId && o.qty == _soldQty);
+    final shortage = preview != null && _soldQty > preview.currentStock;
+    final canSave =
+        ready && !shortage &&
+        (locked
+            ? matches
+            : _separate || (orders.isEmpty && preview.pendingOrderQty == 0));
     final isReturnable = preview?.returnable ?? true;
 
     if (preview != null &&
@@ -1049,252 +1190,407 @@ class _QuickEntrySheetState extends ConsumerState<_QuickEntrySheet> {
       });
     }
 
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.xl,
-          AppSpacing.md,
-          AppSpacing.xl,
-          MediaQuery.viewInsetsOf(context).bottom + AppSpacing.lg,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              McSheetHeader(
-                title: 'Add Delivery Entry',
-                subtitle: [
-                  customer.name,
-                  if (customer.contact != null && customer.contact!.isNotEmpty)
-                    customer.contact!,
-                ].join(' • '),
-                leading: CircleAvatar(
-                  radius: 20,
-                  backgroundColor: AppColors.skyTint,
-                  child: Text(
-                    Formatters.initials(customer.name),
-                    style: const TextStyle(
-                      color: AppColors.primaryBlue,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-                trailing: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    context.push(
-                      '${RouteNames.customerCardsPath}?id=${customer.customerId}',
-                    );
-                  },
-                  icon: const Icon(Icons.credit_card_rounded, size: 15),
-                  label: const Text('Card'),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    foregroundColor: AppColors.primaryBlue,
-                    backgroundColor: AppColors.skyTint,
-                    side: BorderSide(
-                      color: AppColors.primaryBlue.withValues(alpha: 0.35),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                  ),
-                ),
-              ),
-              McDateField(
-                label: l10n.tr('date', defaultValue: 'Date'),
-                selectedDate: _selectedDate,
-                onDateSelected: (d) => setState(() => _selectedDate = d),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              McDropdownField<CustomerProductAssignment>(
-                hintText: l10n.tr(
-                  'select_product',
-                  defaultValue: 'Select Product',
-                ),
-                prefixIcon: Icons.inventory_2_outlined,
-                value: activeProduct,
-                items: customerProducts
-                    .map(
-                      (p) => DropdownMenuItem<CustomerProductAssignment>(
-                        value: p,
-                        child: Text(
-                          '${p.productName} (${Formatters.currency(p.rate)})',
-                          overflow: TextOverflow.ellipsis,
+    return PopScope(
+      canPop: !_saving,
+      child: AbsorbPointer(
+        absorbing: _saving,
+        child: SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.xl,
+              AppSpacing.md,
+              AppSpacing.xl,
+              MediaQuery.viewInsetsOf(context).bottom + AppSpacing.lg,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  McSheetHeader(
+                    title: 'Add Delivery Entry',
+                    subtitle: [
+                      customer.name,
+                      if (customer.contact != null &&
+                          customer.contact!.isNotEmpty)
+                        customer.contact!,
+                    ].join(' • '),
+                    leading: CircleAvatar(
+                      radius: 20,
+                      backgroundColor: AppColors.skyTint,
+                      child: Text(
+                        Formatters.initials(customer.name),
+                        style: const TextStyle(
+                          color: AppColors.primaryBlue,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
                         ),
+                      ),
+                    ),
+                    trailing: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        context.push(
+                          '${RouteNames.customerCardsPath}?id=${customer.customerId}',
+                        );
+                      },
+                      icon: const Icon(Icons.credit_card_rounded, size: 15),
+                      label: const Text('Card'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: AppColors.primaryBlue,
+                        backgroundColor: AppColors.skyTint,
+                        side: BorderSide(
+                          color: AppColors.primaryBlue.withValues(alpha: 0.35),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (locked)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.lock_outline),
+                      title: Text(
+                        'Order #$_orderId  |  ${Formatters.displayDate(_selectedDate)}',
+                      ),
+                      subtitle: Text(
+                        activeProduct?.productName ??
+                            'Ordered product unavailable',
                       ),
                     )
-                    .toList(),
-                onChanged: (p) => setState(() {
-                  _selectedProduct = p;
-                  _balanceEditedManually = false;
-                }),
-              ),
-              if (preview != null) ...[
-                const SizedBox(height: AppSpacing.sm),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.xs,
-                  children: [
-                    _InfoTag(
-                      icon: Icons.currency_rupee_rounded,
-                      label: 'Rate ${Formatters.currency(preview.rate)}',
-                      color: AppColors.primaryBlue,
-                      bgColor: AppColors.skyTint,
+                  else ...[
+                    McDateField(
+                      label: l10n.tr('date', defaultValue: 'Date'),
+                      selectedDate: _selectedDate,
+                      onDateSelected: (d) => setState(() {
+                        _selectedDate = d;
+                        _separate = false;
+                      }),
                     ),
-                    if (preview.checkStock)
-                      _InfoTag(
-                        icon: Icons.inventory_rounded,
-                        label: 'Stock: ${preview.currentStock}',
-                        color: preview.currentStock > 0
-                            ? AppColors.activeGreen
-                            : AppColors.danger,
-                        bgColor: preview.currentStock > 0
-                            ? AppColors.activeGreenBg
-                            : AppColors.dangerBg,
+                    const SizedBox(height: AppSpacing.md),
+                    McDropdownField<CustomerProductAssignment>(
+                      hintText: l10n.tr(
+                        'select_product',
+                        defaultValue: 'Select Product',
                       ),
-                    if (preview.pendingOrderQty > 0)
-                      _InfoTag(
-                        icon: Icons.shopping_bag_outlined,
-                        label: 'Pending order: ${preview.pendingOrderQty.toInt()}',
-                        color: AppColors.warning,
-                        bgColor: AppColors.warningBg,
-                      ),
-                    if (isReturnable)
-                      _InfoTag(
-                        icon: Icons.history_rounded,
-                        label: 'Prev Bal: ${preview.previousBottleBalance}',
-                        color: AppColors.slate,
-                        bgColor: AppColors.background,
-                      ),
+                      prefixIcon: Icons.inventory_2_outlined,
+                      value: activeProduct,
+                      items: customerProducts
+                          .map(
+                            (p) => DropdownMenuItem<CustomerProductAssignment>(
+                              value: p,
+                              child: Text(
+                                '${p.productName} (${Formatters.currency(p.rate)})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (p) => setState(() {
+                        _selectedProduct = p;
+                        _separate = false;
+                        _balanceEditedManually = false;
+                      }),
+                    ),
                   ],
-                ),
-              ],
-              const SizedBox(height: AppSpacing.md),
-              _StepperRow(
-                icon: Icons.local_drink_outlined,
-                label: l10n.tr('sold', defaultValue: 'Sold'),
-                controller: _soldController,
-                onMinus: () => _stepSold(-1, preview),
-                onPlus: () => _stepSold(1, preview),
-                onChanged: (_) => setState(() => _syncAutoBalance(preview)),
-              ),
-              if (isReturnable) ...[
-                const SizedBox(height: AppSpacing.md),
-                _StepperRow(
-                  icon: Icons.recycling_rounded,
-                  label: l10n.tr('empty', defaultValue: 'Empty'),
-                  controller: _emptyController,
-                  onMinus: () => _stepEmpty(-1, preview),
-                  onPlus: () => _stepEmpty(1, preview),
-                  onChanged: (_) => setState(() => _syncAutoBalance(preview)),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.sm + 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.balance_rounded,
-                        color: AppColors.primaryBlue,
-                        size: 20,
+                  if (productsAsync.hasError || previewAsync?.hasError == true)
+                    TextButton(
+                      onPressed: () {
+                        ref.invalidate(
+                          customerProductsProvider(customer.customerId),
+                        );
+                        ref.invalidate(cardPreviewProvider);
+                      },
+                      child: const Text(
+                        'Could not load delivery details. Retry',
                       ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          l10n.tr('balance', defaultValue: 'Balance'),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.slate,
+                    )
+                  else if (productsAsync.isLoading ||
+                      previewAsync?.isLoading == true)
+                    const LinearProgressIndicator()
+                  else if (activeProduct == null)
+                    const Text(
+                      'Check the assigned products before recording a delivery.',
+                    )
+                  else if (locked && !matches)
+                    const Text(
+                      'Order unavailable or changed. Close and refresh your orders.',
+                    )
+                  else if (orders.isEmpty &&
+                      (preview?.pendingOrderQty ?? 0) > 0)
+                    const Text(
+                      'Pending order details unavailable. Refresh before saving.',
+                    ),
+                  if (preview != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.xs,
+                      children: [
+                        _InfoTag(
+                          icon: Icons.currency_rupee_rounded,
+                          label: 'Rate ${Formatters.currency(preview.rate)}',
+                          color: AppColors.primaryBlue,
+                          bgColor: AppColors.skyTint,
+                        ),
+                        if (preview.checkStock)
+                          _InfoTag(
+                            icon: Icons.inventory_rounded,
+                            label: 'Stock: ${preview.currentStock}',
+                            color: preview.currentStock > 0
+                                ? AppColors.activeGreen
+                                : AppColors.danger,
+                            bgColor: preview.currentStock > 0
+                                ? AppColors.activeGreenBg
+                                : AppColors.dangerBg,
                           ),
+                        if (isReturnable)
+                          _InfoTag(
+                            icon: Icons.history_rounded,
+                            label: 'Prev Bal: ${preview.previousBottleBalance}',
+                            color: AppColors.slate,
+                            bgColor: AppColors.background,
+                          ),
+                      ],
+                    ),
+                    if (widget.orderId == null && orders.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(top: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.skyTint,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Pending orders',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            for (final order in orders)
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '#${order.id}  -  Qty ${order.qty}  ${order.time}',
+                                    ),
+                                  ),
+                                  ChoiceChip(
+                                    label: Text(
+                                      _orderId == order.id
+                                          ? 'Selected'
+                                          : 'Use Order',
+                                    ),
+                                    selected: _orderId == order.id,
+                                    onSelected: (_) => _choose(order, preview),
+                                  ),
+                                ],
+                              ),
+                            ChoiceChip(
+                              label: const Text('Separate Entry'),
+                              selected: _separate,
+                              onSelected: (_) => _choose(null, preview),
+                            ),
+                            Text(
+                              _separate
+                                  ? 'All orders will stay pending.'
+                                  : locked
+                                  ? 'Only the selected order will close.'
+                                  : 'Choose an order or a separate entry to continue.',
+                            ),
+                          ],
                         ),
                       ),
-                      Text(
-                        _balanceController.text,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.controlNavy,
+                  ],
+                  const SizedBox(height: AppSpacing.md),
+                  if (shortage || preview?.currentStock == 0) ...[
+                    Text(shortage
+                        ? 'Insufficient stock. ${preview.currentStock} available, ${_soldQty - preview.currentStock} more needed.'
+                        : 'Out of stock. Empty returns are still available.',
+                      style: const TextStyle(color: AppColors.danger)),
+                    if (ref.watch(sessionProvider).role == AppUserRole.vendor)
+                      TextButton.icon(onPressed: () => _addStock(preview!),
+                        icon: const Icon(Icons.add), label: const Text('Add stock'))
+                    else
+                      const Text('Contact your vendor to replenish stock.'),
+                  ],
+                  if (locked)
+                    Text(
+                      'Sold: $_soldQty (ordered quantity)',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    )
+                  else
+                    _StepperRow(
+                      icon: Icons.local_drink_outlined,
+                      label: l10n.tr('sold', defaultValue: 'Sold'),
+                      controller: _soldController,
+                      onMinus: () => _stepSold(-1, preview),
+                      onPlus: () => _stepSold(1, preview),
+                      onChanged: (_) =>
+                          setState(() => _syncAutoBalance(preview)),
+                    ),
+                  if (preview != null && preview.gstPercent > 0 && _soldQty > 0)
+                    Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Subtotal  ${Formatters.currency(_soldQty * preview.rate)}'),
+                        Text('CGST ${preview.gstPercent / 2}%  ${Formatters.currency(preview.taxFor(_soldQty) / 2)}'),
+                        Text('SGST ${preview.gstPercent / 2}%  ${Formatters.currency(preview.taxFor(_soldQty) / 2)}'),
+                        Text('Total including GST  ${Formatters.currency(preview.totalFor(_soldQty))}',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                        const Text('Enter only the payment actually received.'),
+                      ],
+                    ))),
+                  if (isReturnable) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    _StepperRow(
+                      icon: Icons.recycling_rounded,
+                      label: l10n.tr('empty', defaultValue: 'Empty'),
+                      controller: _emptyController,
+                      onMinus: () => _stepEmpty(-1, preview),
+                      onPlus: () => _stepEmpty(1, preview),
+                      onChanged: (_) =>
+                          setState(() => _syncAutoBalance(preview)),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.sm + 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusMd,
+                        ),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.balance_rounded,
+                            color: AppColors.primaryBlue,
+                            size: 20,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              l10n.tr('balance', defaultValue: 'Balance'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.slate,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            _balanceController.text,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.controlNavy,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.md),
+                  McTextField(
+                    controller: _paymentController,
+                    onChanged: (value) {
+                      final amount = num.tryParse(value.trim()) ?? 0;
+                      final show = amount.isFinite && amount > 0;
+                      if (show != _showPaymentFields) {
+                        setState(() => _showPaymentFields = show);
+                      }
+                    },
+                    hintText: l10n.tr(
+                      'payment_received_optional',
+                      defaultValue: 'Payment Received (Optional)',
+                    ),
+                    prefixIcon: Icons.currency_rupee_rounded,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                  ),
+                  if (_showPaymentFields) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    PaymentMethodFields(
+                      mode: _paymentMode,
+                      noteController: _paymentNote,
+                      recipient: _recipient,
+                      onRecipient: ref.watch(sessionProvider).role == AppUserRole.driver
+                          ? (value) => setState(() => _recipient = value)
+                          : null,
+                      onChanged: (mode) => setState(() {
+                        if (_paymentMode != mode) _recipient = null;
+                        _paymentMode = mode;
+                      }),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.sm),
+                  InkWell(
+                    onTap: () =>
+                        setState(() => _shareOnWhatsApp = !_shareOnWhatsApp),
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Checkbox(
+                          value: _shareOnWhatsApp,
+                          onChanged: (val) =>
+                              setState(() => _shareOnWhatsApp = val ?? true),
+                        ),
+                        Text(
+                          l10n.tr(
+                            'share_on_whatsapp',
+                            defaultValue: 'Share on WhatsApp',
+                          ),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.controlNavy,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(
+                          Icons.chat_rounded,
+                          size: 18,
+                          color: AppColors.whatsappGreen,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: McPrimaryButton(
+                          label: locked
+                              ? 'Save & Complete'
+                              : l10n.tr('submit', defaultValue: 'Submit'),
+                          isLoading: _saving || isSubmitting,
+                          onPressed: canSave
+                              ? () => _submit(activeProduct, preview)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: McSecondaryButton(
+                          label: l10n.tr('cancel', defaultValue: 'Cancel'),
+                          onPressed: () => Navigator.of(context).pop(false),
                         ),
                       ),
                     ],
                   ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.md),
-              McTextField(
-                controller: _paymentController,
-                hintText: l10n.tr(
-                  'payment_received_optional',
-                  defaultValue: 'Payment Received (Optional)',
-                ),
-                prefixIcon: Icons.currency_rupee_rounded,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              InkWell(
-                onTap: () => setState(() => _shareOnWhatsApp = !_shareOnWhatsApp),
-                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Checkbox(
-                      value: _shareOnWhatsApp,
-                      onChanged: (val) =>
-                          setState(() => _shareOnWhatsApp = val ?? true),
-                    ),
-                    Text(
-                      l10n.tr(
-                        'share_on_whatsapp',
-                        defaultValue: 'Share on WhatsApp',
-                      ),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.controlNavy,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(
-                      Icons.chat_rounded,
-                      size: 18,
-                      color: AppColors.whatsappGreen,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: McPrimaryButton(
-                      label: l10n.tr('submit', defaultValue: 'Submit'),
-                      isLoading: isSubmitting,
-                      onPressed: () => _submit(activeProduct, preview),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: McSecondaryButton(
-                      label: l10n.tr('cancel', defaultValue: 'Cancel'),
-                      onPressed: () => Navigator.of(context).pop(false),
-                    ),
-                  ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),

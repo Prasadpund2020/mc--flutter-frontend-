@@ -135,9 +135,9 @@ void main() {
       final assigned = await prodRepo.assignToAllCustomers(productId: 5);
       expect(assigned, 12);
 
-      final stockEnabled = await settingsRepo.updateStockSetting(true);
+      final stockEnabled = await settingsRepo.getStockSetting();
       expect(stockEnabled, isTrue);
-      expect(methods[ApiEndpoints.vendorStockSetting], 'PATCH');
+      expect(methods[ApiEndpoints.vendorStockSetting], 'GET');
     });
   });
 }

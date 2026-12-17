@@ -67,6 +67,7 @@ class ApiEndpoints {
   static const String drivers = '/drivers';
   static String driverById(int id) => '/drivers/$id';
   static String driverStatus(int id) => '/drivers/$id/status';
+  static const String directReceipts = '/drivers/direct-receipts';
   static const String allDriverCollections = '/drivers/collections';
   static String driverCollections(int id) => '/drivers/$id/collections';
   static const String markDriverCollections = '/drivers/collections/mark-collected';
@@ -87,7 +88,7 @@ class ApiEndpoints {
   static String customerCardSummary(int customerId) => '/cards/customer/$customerId/summary';
   static const String orders = '/orders';
   static String orderById(int orderId) => '/orders/$orderId';
-  static String completeOrder(int orderId) => '/orders/$orderId/complete';
+
   static String remindOrder(int orderId) => '/orders/$orderId/remind';
 
   // Payments, Assets & Expenses

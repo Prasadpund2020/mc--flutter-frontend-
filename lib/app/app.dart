@@ -1,9 +1,13 @@
+import '../core/services/pending_save.dart';
+import '../shared/widgets/pending_save_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/services/install_telemetry_service.dart';
 import '../../features/auth/providers/auth_providers.dart';
+import '../core/services/connectivity_service.dart';
+import '../core/services/data_changes.dart';
 import 'config/app_constants.dart';
 import 'router/app_router.dart';
 import 'router/session_notifier.dart';
@@ -18,9 +22,35 @@ class MonthlyCardsApp extends ConsumerStatefulWidget {
 }
 
 class _MonthlyCardsAppState extends ConsumerState<MonthlyCardsApp> {
+  late final AppLifecycleListener _lifecycle;
+  bool _backgrounded = false;
+
+  void _revalidate() {
+    if (ref.read(sessionProvider).isAuthenticated) {
+      ref.invalidate(changeProvider(Change.resume));
+      ref.read(pendingSaveProvider)?.recover();
+    }
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _backgrounded = true,
+      onResume: () {
+        if (_backgrounded) _revalidate();
+        _backgrounded = false;
+      },
+    );
+    ref.listenManual(connectivityStreamProvider, (previous, next) {
+      if (previous?.value == false && next.value == true) _revalidate();
+    });
     Future.microtask(() async {
       await ref.read(sessionProvider.notifier).hydrate();
       final session = ref.read(sessionProvider);
@@ -43,6 +73,7 @@ class _MonthlyCardsAppState extends ConsumerState<MonthlyCardsApp> {
 
     return MaterialApp.router(
       title: AppConstants.appName,
+      builder: (context, child) => PendingSaveOverlay(child: child!),
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       routerConfig: router,

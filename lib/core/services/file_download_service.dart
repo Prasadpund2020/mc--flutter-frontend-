@@ -136,12 +136,42 @@ class FileDownloadService {
     required Uint8List bytes,
     required String filename,
     bool shareOnly = false,
+    bool keepFile = false,
   }) async {
     final safeName = filename.replaceAll(RegExp(r'[^\w.\-]+'), '_');
-    final dir = await getTemporaryDirectory();
+    final dir = keepFile
+        ? await getApplicationDocumentsDirectory()
+        : await getTemporaryDirectory();
     final file = File('${dir.path}${Platform.pathSeparator}$safeName');
     await file.writeAsBytes(bytes, flush: true);
 
+    return _present(file, safeName, shareOnly);
+  }
+
+  Future<bool> downloadAndOpen({
+    required String filename,
+    required Future<void> Function(String) download,
+    bool shareOnly = false,
+    bool keepFile = false,
+  }) async {
+    final name = filename.replaceAll(RegExp(r'[^a-zA-Z0-9_.-]+'), '_');
+    final dir = keepFile
+        ? await getApplicationDocumentsDirectory()
+        : await getTemporaryDirectory();
+    final target = File('${dir.path}${Platform.pathSeparator}$name');
+    final partial = File('${target.path}.${DateTime.now().microsecondsSinceEpoch}.part');
+    try {
+      await download(partial.path);
+      if (await partial.length() == 0) return false;
+      await partial.rename(target.path);
+    } finally {
+      if (await partial.exists()) await partial.delete();
+    }
+    await _present(target, name, shareOnly);
+    return true;
+  }
+
+  Future<String> _present(File file, String safeName, bool shareOnly) async {
     if (shareOnly) {
       await SharePlus.instance.share(
         ShareParams(files: [XFile(file.path)], text: safeName),

@@ -51,6 +51,8 @@ class OrderRepository {
     required num qty,
     String? address,
     String? deliveryTime,
+    num? expectedGst,
+    num? expectedRate,
     String? orderType,
   }) async {
     final res = await _client.post<OrderItem>(
@@ -62,6 +64,8 @@ class OrderRepository {
         'qty': qty,
         'address': ?address,
         'deliveryTime': ?deliveryTime,
+        'expectedGst': ?expectedGst,
+        'expectedRate': ?expectedRate,
         'orderType': ?orderType,
       },
       parser: (raw) => OrderItem.fromJson(raw as Map<String, dynamic>),
@@ -77,6 +81,8 @@ class OrderRepository {
     num? qty,
     String? address,
     String? deliveryTime,
+    num? expectedGst,
+    num? expectedRate,
     String? orderType,
   }) async {
     final res = await _client.patch<OrderItem>(
@@ -88,16 +94,10 @@ class OrderRepository {
         'qty': ?qty,
         'address': ?address,
         'deliveryTime': ?deliveryTime,
+        'expectedGst': ?expectedGst,
+        'expectedRate': ?expectedRate,
         'orderType': ?orderType,
       },
-      parser: (raw) => OrderItem.fromJson(raw as Map<String, dynamic>),
-    );
-    return res.data;
-  }
-
-  Future<OrderItem> completeOrder(int orderId) async {
-    final res = await _client.post<OrderItem>(
-      ApiEndpoints.completeOrder(orderId),
       parser: (raw) => OrderItem.fromJson(raw as Map<String, dynamic>),
     );
     return res.data;

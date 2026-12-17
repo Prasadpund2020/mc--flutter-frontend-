@@ -168,6 +168,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                           compact: true,
                         ),
                       ),
+                      const Positioned(
+                        top: AppSpacing.sm,
+                        right: AppSpacing.lg,
+                        child: AuthLanguageChip(),
+                      ),
                       Positioned(
                         top: AppSpacing.xs,
                         left: AppSpacing.xs,

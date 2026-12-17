@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:monthly_cards/core/network/api_exception.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
@@ -39,6 +41,36 @@ ResponseBody _ok(Object data, {int statusCode = 200}) {
 }
 
 void main() {
+  test('file downloads preserve the PDF limit error and stream the summary to disk', () async {
+    final dir = await Directory.systemTemp.createTemp('report-download-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/report.part');
+    final dio = Dio(BaseOptions(receiveTimeout: const Duration(seconds: 25)));
+    dio.httpClientAdapter = _StubAdapter((options) async {
+      expect(options.receiveTimeout, const Duration(seconds: 90));
+      expect(options.responseType, ResponseType.stream);
+      expect(options.queryParameters['fromDate'], '2026-01-01');
+      if (options.queryParameters['summary'] == 'true') {
+        return ResponseBody.fromString('%PDF-example', 200);
+      }
+      return ResponseBody.fromString(
+        '{"error":{"message":"Large report","details":{"code":"PDF_ROW_LIMIT"}}}',
+        422, headers: {'content-type': ['application/json']},
+      );
+    });
+    final repo = ReportRepository(ApiClient(rawDio: dio));
+    Future<void> run(bool summary) => repo.downloadReport(
+      target: file.path, endpoint: ApiEndpoints.reportsCards, format: 'pdf',
+      fromDate: '2026-01-01', summary: summary,
+    );
+    await expectLater(run(false), throwsA(isA<ApiException>().having(
+      (e) => e.details['code'], 'code', 'PDF_ROW_LIMIT')));
+    expect(await file.exists(), isFalse);
+    await run(true);
+    expect(await file.readAsString(), '%PDF-example');
+    expect(dio.options.receiveTimeout, const Duration(seconds: 25));
+  });
+
   group('Phase 7 Models', () {
     test('VendorDashboard & CustomerDashboard parse metrics accurately', () {
       final vendor = VendorDashboard.fromJson({

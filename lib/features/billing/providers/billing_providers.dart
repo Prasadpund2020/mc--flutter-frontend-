@@ -1,13 +1,17 @@
+import '../../../core/services/data_changes.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../data/models/billing_models.dart';
 import '../data/repositories/billing_repository.dart';
 
-final invoicesListProvider =
-    FutureProvider.family<List<InvoiceListItem>, int?>((ref, customerId) {
-  return ref.watch(billingRepositoryProvider).listInvoices(
-        customerId: customerId,
-      );
-});
+final invoicesListProvider = FutureProvider.autoDispose
+    .family<List<InvoiceListItem>, int?>((ref, customerId) {
+      watchChanges(ref, const []);
+      return ref
+          .watch(billingRepositoryProvider)
+          .listInvoices(customerId: customerId);
+    });
 
 class StatementQuery {
   const StatementQuery({
@@ -31,14 +35,21 @@ class StatementQuery {
   int get hashCode => Object.hash(customerId, fromMonth, toMonth);
 }
 
-final customerStatementProvider =
-    FutureProvider.family<CustomerStatementData, StatementQuery>((ref, query) {
-  return ref.watch(billingRepositoryProvider).getCustomerStatement(
-        customerId: query.customerId,
-        fromMonth: query.fromMonth,
-        toMonth: query.toMonth,
-      );
-});
+final customerStatementProvider = FutureProvider.autoDispose
+    .family<CustomerStatementData, StatementQuery>((ref, query) {
+      watchChanges(ref, const [
+        Change.payment,
+        Change.delivery,
+        Change.customer,
+      ]);
+      return ref
+          .watch(billingRepositoryProvider)
+          .getCustomerStatement(
+            customerId: query.customerId,
+            fromMonth: query.fromMonth,
+            toMonth: query.toMonth,
+          );
+    });
 
 class BillingController extends Notifier<AsyncValue<void>> {
   @override
@@ -75,5 +86,5 @@ class BillingController extends Notifier<AsyncValue<void>> {
 
 final billingControllerProvider =
     NotifierProvider<BillingController, AsyncValue<void>>(
-  BillingController.new,
-);
+      BillingController.new,
+    );

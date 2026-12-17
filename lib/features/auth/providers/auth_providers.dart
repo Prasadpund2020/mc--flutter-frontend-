@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../app/router/session_notifier.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/services/install_telemetry_service.dart';
@@ -12,20 +13,24 @@ final countriesProvider = FutureProvider<List<CountryItem>>((ref) {
   return ref.watch(referenceRepositoryProvider).getCountries();
 });
 
-final statesByCountryProvider =
-    FutureProvider.family<List<StateItem>, int>((ref, countryId) {
+final statesByCountryProvider = FutureProvider.family<List<StateItem>, int>((
+  ref,
+  countryId,
+) {
   return ref.watch(referenceRepositoryProvider).getStates(countryId);
 });
 
-final citiesByStateProvider =
-    FutureProvider.family<List<CityItem>, int>((ref, stateId) {
+final citiesByStateProvider = FutureProvider.family<List<CityItem>, int>((
+  ref,
+  stateId,
+) {
   return ref.watch(referenceRepositoryProvider).getCities(stateId);
 });
 
 final plansByCountryProvider =
     FutureProvider.family<List<SubscriptionPlan>, String>((ref, country) {
-  return ref.watch(referenceRepositoryProvider).getPlans(country: country);
-});
+      return ref.watch(referenceRepositoryProvider).getPlans(country: country);
+    });
 
 /// Controller handling Vendor/Driver/Customer login, registration, OTP reset & password updates.
 class AuthController extends Notifier<AsyncValue<void>> {
@@ -38,10 +43,9 @@ class AuthController extends Notifier<AsyncValue<void>> {
     required AuthSessionResult session,
     required bool rememberMe,
   }) async {
-    await ref.read(sessionProvider.notifier).establishSession(
-          session: session,
-          rememberMe: rememberMe,
-        );
+    await ref
+        .read(sessionProvider.notifier)
+        .establishSession(session: session, rememberMe: rememberMe);
     await ref
         .read(installTelemetryServiceProvider)
         .linkSessionIfNeeded(ref.read(sessionProvider));
@@ -161,12 +165,15 @@ class AuthController extends Notifier<AsyncValue<void>> {
   }
 
   Future<void> logout() async {
+    final key = ref.read(sessionKeyProvider);
     try {
       await _repo.logout();
     } catch (_) {
       // Clear local session even if token was already expired or offline.
     } finally {
-      await ref.read(sessionProvider.notifier).markUnauthenticated();
+      if (ref.mounted && ref.read(sessionKeyProvider) == key) {
+        await ref.read(sessionProvider.notifier).markUnauthenticated();
+      }
     }
   }
 
@@ -174,7 +181,9 @@ class AuthController extends Notifier<AsyncValue<void>> {
     final role = ref.read(sessionProvider).role;
     if (role == AppUserRole.customer) return;
     try {
+      final key = ref.read(sessionKeyProvider);
       final usage = await _repo.getVendorUsage();
+      if (!ref.mounted || key != ref.read(sessionKeyProvider)) return;
       ref.read(sessionProvider.notifier).updateUsage(usage);
     } catch (_) {
       // Non-fatal; drawer falls back to 0 badges.

@@ -1,3 +1,6 @@
+import '../../core/operation_store.dart';
+import 'package:monthly_cards/core/services/pending_save.dart';
+import 'package:monthly_cards/features/payments/presentation/payment_export_sheet.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
@@ -39,6 +42,29 @@ ResponseBody _ok(Object data, {int statusCode = 200}) {
 }
 
 void main() {
+  test('collection ranges include leap days and stop at today', () {
+    final today = DateTime(2026, 12, 15);
+    final feb = PaymentPeriod.monthly.range(DateTime(2024, 2, 10), today);
+    expect(feb.start, DateTime(2024, 2));
+    expect(feb.end, DateTime(2024, 2, 29));
+    expect(PaymentPeriod.yearly.range(today, today).end, today);
+    expect(PaymentPeriod.yearly.range(feb.start, today).end, DateTime(2024, 12, 31));
+    expect(PaymentPeriod.daily.range(today, today).start, today);
+  });
+
+  test('payment ledger accepts a raw CSV attachment without a JSON envelope', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'));
+    final bytes = utf8.encode('Customer,Amount\nAli,400');
+    dio.httpClientAdapter = _StubAdapter((options) async {
+      expect(options.path, ApiEndpoints.paymentsExport);
+      expect(options.responseType, ResponseType.bytes);
+      return ResponseBody.fromBytes(bytes, 200, headers: {
+        Headers.contentTypeHeader: ['text/csv; charset=utf-8'],
+      });
+    });
+    expect(await PaymentRepository(ApiClient(rawDio: dio)).exportCsv(), bytes);
+  });
+
   group('Phase 6 Models', () {
     test('PaymentSummaryResponse & CustomerPaymentHistoryResponse parse ledger', () {
       final summary = PaymentSummaryResponse.fromJson({
@@ -148,15 +174,20 @@ void main() {
             'upiId': 'vendor@upi',
           }, statusCode: 201);
         }
-        return _ok({
+        expect(options.data['payment']['paymentMode'], 'upi');
+        expect(options.data['payment']['paymentText'], 'REF123');
+        return _ok({'result':{'payment':{
+          'paymentMode': options.data['payment']['paymentMode'],
+          'paymentText': options.data['payment']['paymentText'],
           'paymentId': 88,
           'customerId': 12,
           'amount': 400,
           'date': '2026-12-04',
-        }, statusCode: 201);
+        }}}, statusCode: 201);
       });
 
-      final repo = PaymentRepository(ApiClient(rawDio: dio));
+      final client = ApiClient(rawDio: dio);
+      final repo = PaymentRepository(client, PendingSave(client,MemoryOperationStore(),'test',(_){}));
       await repo.getSummary();
       final upi = await repo.updateUpiId('vendor@upi');
       expect(upi, 'vendor@upi');
@@ -164,14 +195,18 @@ void main() {
       final link = await repo.createPaymentLink(customerId: 12, amount: 400);
       expect(link.upiUri, contains('upi://pay?'));
 
-      final pay = await repo.createPayment(customerId: 12, amount: 400);
+      final pay = await repo.createPayment(
+        customerId: 12, amount: 400, paymentMode: 'upi', paymentText: 'REF123',
+      );
+      expect(pay.paymentMode, 'upi');
+      expect(pay.paymentText, 'REF123');
       expect(pay.paymentId, 88);
 
       expect(calls, [
         'GET ${ApiEndpoints.paymentsSummary}',
         'PUT ${ApiEndpoints.paymentsUpiId}',
         'POST ${ApiEndpoints.paymentLinks}',
-        'POST ${ApiEndpoints.payments}',
+        startsWith('POST /payments/operations/'),
       ]);
     });
 

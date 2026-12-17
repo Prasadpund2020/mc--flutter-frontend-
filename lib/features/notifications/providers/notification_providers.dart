@@ -1,15 +1,19 @@
+import '../../../core/services/data_changes.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../app/router/session_notifier.dart';
 import '../../../core/storage/local_prefs_service.dart';
 import '../data/models/notification_models.dart';
 import '../data/repositories/notification_repository.dart';
 
-final notificationsListProvider =
-    FutureProvider.family<NotificationsListResponse, String?>((ref, type) {
-  return ref.watch(notificationRepositoryProvider).listNotifications(
-        type: type,
-      );
-});
+final notificationsListProvider = FutureProvider.autoDispose
+    .family<NotificationsListResponse, String?>((ref, type) {
+      watchChanges(ref, const []);
+      return ref
+          .watch(notificationRepositoryProvider)
+          .listNotifications(type: type);
+    });
 
 class _NotifSeenVersionNotifier extends Notifier<int> {
   @override
@@ -20,11 +24,12 @@ class _NotifSeenVersionNotifier extends Notifier<int> {
 
 final _notifSeenVersionProvider =
     NotifierProvider<_NotifSeenVersionNotifier, int>(
-  _NotifSeenVersionNotifier.new,
-);
+      _NotifSeenVersionNotifier.new,
+    );
 
 String notificationScopeKey(SessionState session) {
-  final userId = session.user?.customerId ??
+  final userId =
+      session.user?.customerId ??
       session.user?.driverId ??
       session.user?.vendorId ??
       session.user?.id ??
@@ -40,10 +45,9 @@ final unreadNotificationCountProvider = Provider<int>((ref) {
   final items = ref.watch(notificationsListProvider(null)).value?.items;
   if (items == null || items.isEmpty) return 0;
 
-  final seenId =
-      ref.watch(localPrefsProvider).getLastSeenNotificationId(
-            notificationScopeKey(session),
-          );
+  final seenId = ref
+      .watch(localPrefsProvider)
+      .getLastSeenNotificationId(notificationScopeKey(session));
   return items.where((item) => item.id > seenId).length;
 });
 
@@ -58,7 +62,10 @@ Future<void> markNotificationsSeen(WidgetRef ref, int latestId) async {
   }
 }
 
-final messagingStatusProvider = FutureProvider<MessagingStatus>((ref) {
+final messagingStatusProvider = FutureProvider.autoDispose<MessagingStatus>((
+  ref,
+) {
+  watchChanges(ref, const []);
   return ref.watch(notificationRepositoryProvider).getMessagingStatus();
 });
 
@@ -126,5 +133,5 @@ class NotificationController extends Notifier<AsyncValue<void>> {
 
 final notificationControllerProvider =
     NotifierProvider<NotificationController, AsyncValue<void>>(
-  NotificationController.new,
-);
+      NotificationController.new,
+    );

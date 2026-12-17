@@ -181,8 +181,13 @@ class _StockHistoryScreenState extends ConsumerState<StockHistoryScreen> {
                           ),
                         ),
                         title: Text(entry.stockDate ?? '—'),
-                        subtitle: Text('Stock change: ${entry.stock}'),
-                        trailing: Row(
+                        subtitle: Text('${switch (entry.kind) {
+                          'verification' => 'Stock verification adjustment',
+                          'opening' => 'Opening stock',
+                          'legacy' => 'Historical stock change',
+                          _ => 'Stock change',
+                        }}: ${entry.stock}'),
+                        trailing: entry.kind != 'movement' ? null : Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(

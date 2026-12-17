@@ -1,21 +1,34 @@
+import '../../../core/services/data_changes.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../data/models/driver_models.dart';
 import '../data/repositories/driver_repository.dart';
 
-final driversListProvider = FutureProvider<List<DriverItem>>((ref) {
+final driversListProvider = FutureProvider.autoDispose<List<DriverItem>>((ref) {
+  watchChanges(ref, const [Change.driver, Change.payment, Change.delivery]);
   return ref.watch(driverRepositoryProvider).listDrivers();
 });
 
-final driverCollectionsProvider = FutureProvider.family<
-    ({List<DriverCollectionBucket> drivers, num grandTotal}), int>(
-  (ref, driverId) =>
-      ref.watch(driverRepositoryProvider).getCollections(driverId),
-);
+final driverCollectionsProvider = FutureProvider.autoDispose
+    .family<({List<DriverCollectionBucket> drivers, num grandTotal}), int>((
+      ref,
+      driverId,
+    ) {
+      watchChanges(ref, const [
+        Change.payment,
+        Change.delivery,
+        Change.customer,
+        Change.driver,
+      ]);
+      return ref.watch(driverRepositoryProvider).getCollections(driverId);
+    });
 
-final driverPayoutLedgerProvider =
-    FutureProvider.family<DriverPayoutLedger, int>((ref, driverId) {
-  return ref.watch(driverRepositoryProvider).listPayouts(driverId);
-});
+final driverPayoutLedgerProvider = FutureProvider.autoDispose
+    .family<DriverPayoutLedger, int>((ref, driverId) {
+      watchChanges(ref, const []);
+      return ref.watch(driverRepositoryProvider).listPayouts(driverId);
+    });
 
 class DriverController extends Notifier<AsyncValue<void>> {
   @override
@@ -39,7 +52,7 @@ class DriverController extends Notifier<AsyncValue<void>> {
         address: address,
         password: password,
       );
-      ref.invalidate(driversListProvider);
+      ref.invalidate(changeProvider(Change.driver));
       state = const AsyncData(null);
       return created;
     } catch (err, st) {
@@ -54,36 +67,30 @@ class DriverController extends Notifier<AsyncValue<void>> {
     String? contact,
     String? email,
     String? address,
-  }) =>
-      _run(() async {
-        await _repo.updateDriver(
-          id,
-          name: name,
-          contact: contact,
-          email: email,
-          address: address,
-        );
-        ref.invalidate(driversListProvider);
-      });
+  }) => _run(() async {
+    await _repo.updateDriver(
+      id,
+      name: name,
+      contact: contact,
+      email: email,
+      address: address,
+    );
+    ref.invalidate(changeProvider(Change.driver));
+  });
 
-  Future<bool> toggleStatus({
-    required int driverId,
-    required String status,
-  }) =>
+  Future<bool> toggleStatus({required int driverId, required String status}) =>
       _run(() async {
         await _repo.updateStatus(driverId: driverId, status: status);
-        ref.invalidate(driversListProvider);
+        ref.invalidate(changeProvider(Change.driver));
       });
 
   Future<bool> markCollected({
     required int driverId,
     required List<int> paymentIds,
-  }) =>
-      _run(() async {
-        await _repo.markCollectionsCollected(paymentIds);
-        ref.invalidate(driversListProvider);
-        ref.invalidate(driverCollectionsProvider(driverId));
-      });
+  }) => _run(() async {
+    await _repo.markCollectionsCollected(paymentIds);
+    ref.invalidate(changeProvider(Change.driver));
+  });
 
   Future<bool> addPayout({
     required int driverId,
@@ -91,22 +98,18 @@ class DriverController extends Notifier<AsyncValue<void>> {
     String? date,
     String paymentMode = 'Cash',
     String? paymentText,
-  }) =>
-      _run(() async {
-        await _repo.createPayout(
-          driverId: driverId,
-          amount: amount,
-          date: date,
-          paymentMode: paymentMode,
-          paymentText: paymentText,
-        );
-        ref.invalidate(driverPayoutLedgerProvider(driverId));
-      });
+  }) => _run(() async {
+    await _repo.createPayout(
+      driverId: driverId,
+      amount: amount,
+      date: date,
+      paymentMode: paymentMode,
+      paymentText: paymentText,
+    );
+    ref.invalidate(driverPayoutLedgerProvider(driverId));
+  });
 
-  Future<bool> deletePayout({
-    required int driverId,
-    required int payoutId,
-  }) =>
+  Future<bool> deletePayout({required int driverId, required int payoutId}) =>
       _run(() async {
         await _repo.deletePayout(driverId: driverId, payoutId: payoutId);
         ref.invalidate(driverPayoutLedgerProvider(driverId));
@@ -126,6 +129,4 @@ class DriverController extends Notifier<AsyncValue<void>> {
 }
 
 final driverControllerProvider =
-    NotifierProvider<DriverController, AsyncValue<void>>(
-  DriverController.new,
-);
+    NotifierProvider<DriverController, AsyncValue<void>>(DriverController.new);

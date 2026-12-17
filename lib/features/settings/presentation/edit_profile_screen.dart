@@ -1,3 +1,5 @@
+import '../../../core/services/business_timezone.dart';
+import 'gst_billing_screen.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -147,6 +149,16 @@ class EditProfileScreen extends ConsumerWidget {
     AppLocalizations l10n,
   ) {
     return [
+      _ProfileMenuTile(
+        icon: Icons.translate_rounded,
+        title: l10n.tr('change_language', defaultValue: 'Change Language'),
+        subtitle: kSupportedLanguages
+            .firstWhere((language) => language.code == l10n.languageCode,
+                orElse: () => kSupportedLanguages.first)
+            .nativeName,
+        onTap: () => LanguagePickerSheet.show(context),
+      ),
+      const SizedBox(height: AppSpacing.sm),
       _ProfileMenuTile(
         icon: Icons.lock_reset_rounded,
         title: l10n.tr(
@@ -320,6 +332,15 @@ class EditProfileScreen extends ConsumerWidget {
                     MaterialPageRoute<void>(
                       builder: (_) => _BankDetailsScreen(profile: profile),
                     ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _ProfileMenuTile(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'GST Billing',
+                  subtitle: 'Set one GST rate for all products',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const GstBillingScreen()),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
@@ -624,6 +645,154 @@ class _ProfileDetailsScreenState extends ConsumerState<_ProfileDetailsScreen> {
   late final TextEditingController _emailCtrl;
   late final TextEditingController _locationCtrl;
   late final TextEditingController _defaultRateCtrl;
+  String? _timezone;
+
+  Future<void> _chooseTimezone() async {
+    final current = _timezone ?? widget.profile.timezone;
+    final zones = await BusinessTimezone.available(current);
+    if (!mounted) return;
+    var search = '';
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppSpacing.radiusLg),
+        ),
+      ),
+      builder: (sheet) => StatefulBuilder(
+        builder: (context, refresh) {
+          final matches = zones
+              .where(
+                (zone) => zone
+                    .toLowerCase()
+                    .replaceAll('_', ' ')
+                    .contains(search),
+              )
+              .toList();
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: SizedBox(
+              height: MediaQuery.sizeOf(context).height * 0.65,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: AppSpacing.sm),
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.border,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                      AppSpacing.sm,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.schedule_rounded,
+                          color: AppColors.primaryBlue,
+                          size: 20,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        const Expanded(
+                          child: Text(
+                            'Business Time Zone',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.controlNavy,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: AppColors.mutedText,
+                          ),
+                          onPressed: () => Navigator.pop(sheet),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.lg,
+                    ),
+                    child: McTextField(
+                      hintText: 'Search city or time zone',
+                      prefixIcon: Icons.search_rounded,
+                      onChanged: (value) => refresh(
+                        () => search =
+                            value.trim().toLowerCase().replaceAll('_', ' '),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: matches.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No matching time zones',
+                              style: TextStyle(
+                                color: AppColors.mutedText,
+                                fontSize: 13,
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: matches.length,
+                            separatorBuilder: (_, _) =>
+                                const Divider(height: 1),
+                            itemBuilder: (_, index) {
+                              final zone = matches[index];
+                              final selected = zone == current;
+                              return ListTile(
+                                title: Text(
+                                  zone.replaceAll('_', ' '),
+                                  style: TextStyle(
+                                    fontWeight: selected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: selected
+                                        ? AppColors.primaryBlue
+                                        : AppColors.controlNavy,
+                                  ),
+                                ),
+                                trailing: selected
+                                    ? const Icon(
+                                        Icons.check_circle_rounded,
+                                        color: AppColors.primaryBlue,
+                                      )
+                                    : null,
+                                onTap: () => Navigator.pop(sheet, zone),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted && choice != null) setState(() => _timezone = choice);
+  }
+
   late final TextEditingController _gstCtrl;
   late final TextEditingController _upiCtrl;
 
@@ -730,6 +899,7 @@ class _ProfileDetailsScreenState extends ConsumerState<_ProfileDetailsScreen> {
           cityId: _cityId,
           location: _locationCtrl.text.trim(),
           defaultRate: int.tryParse(_defaultRateCtrl.text.trim()),
+          timezone: _timezone,
           gst: _gstCtrl.text.trim(),
           upid: _upiCtrl.text.trim(),
         );
@@ -950,6 +1120,32 @@ class _ProfileDetailsScreenState extends ConsumerState<_ProfileDetailsScreen> {
                         keyboardType: TextInputType.number,
                       ),
                       const SizedBox(height: AppSpacing.md),
+                      if (widget.profile.timezone.isNotEmpty) ...[
+                        _buildGeoDisplayField(
+                          label: 'Business Time Zone',
+                          displayValue: (_timezone ?? widget.profile.timezone)
+                              .replaceAll('_', ' '),
+                          prefixIcon: Icons.schedule_rounded,
+                          onTap: _chooseTimezone,
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.only(
+                            left: AppSpacing.md,
+                            top: AppSpacing.xs,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Used for business dates and reminders.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.mutedText,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                      ],
                       McTextField(
                         controller: _gstCtrl,
                         hintText: 'Tax No. / GST (Optional)',

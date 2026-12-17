@@ -16,6 +16,7 @@ class CustomerLedgerRow {
   const CustomerLedgerRow({
     required this.customerId,
     required this.name,
+    this.customerStatus = 'active',
     this.contact,
     this.totalPurchase = 0,
     this.totalPaid = 0,
@@ -30,6 +31,14 @@ class CustomerLedgerRow {
 
   final int customerId;
   final String name;
+  final String customerStatus;
+  bool get isActive => customerStatus == 'active';
+  bool get canCollect => isActive || (customerStatus == 'suspended' && pendingAmount > 0);
+  String get displayName => switch (customerStatus) {
+    'suspended' => '$name (Suspended)',
+    'archived' => '$name (Removed)',
+    _ => name,
+  };
   final String? contact;
   final double totalPurchase;
   final double totalPaid;
@@ -47,6 +56,7 @@ class CustomerLedgerRow {
   factory CustomerLedgerRow.fromJson(Map<String, dynamic> json) {
     return CustomerLedgerRow(
       customerId: _pInt(json['customerId']),
+      customerStatus: json['customerStatus'] as String? ?? 'active',
       name: (json['name'] as String?) ?? '',
       contact: json['contact'] as String?,
       totalPurchase: _pDouble(json['totalPurchase']),
@@ -137,6 +147,7 @@ class PaymentEntryItem {
     this.paymentMode = 'cash',
     this.paymentText = '',
     this.collect = '',
+    this.awaitingVendor = false,
     this.canEdit = false,
     this.canDelete = false,
   });
@@ -151,6 +162,7 @@ class PaymentEntryItem {
   final String paymentMode;
   final String paymentText;
   final String collect;
+  final bool awaitingVendor;
   final bool canEdit;
   final bool canDelete;
 
@@ -165,6 +177,7 @@ class PaymentEntryItem {
       time: (json['time'] as String?) ?? '',
       paymentMode: (json['paymentMode'] as String?) ?? 'cash',
       paymentText: (json['paymentText'] as String?) ?? '',
+      awaitingVendor: json['status'] == 'pending' && json['requestId'] != null,
       collect: (json['collect'] as String?) ?? '',
       canEdit: json['canEdit'] == true,
       canDelete: json['canDelete'] == true,

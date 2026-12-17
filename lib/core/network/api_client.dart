@@ -1,6 +1,8 @@
 import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../app/config/app_config.dart';
 import '../../app/router/session_notifier.dart';
 import '../storage/secure_storage_service.dart';
@@ -114,6 +116,23 @@ class ApiClient {
   }
 
   /// Downloads binary payloads such as PDF invoices/statements or CSV exports.
+  Future<void> downloadToFile(
+    String path,
+    String target, {
+    required Map<String, dynamic> queryParameters,
+  }) async {
+    try {
+      await _dio.download(
+        path,
+        target,
+        queryParameters: queryParameters,
+        options: Options(receiveTimeout: const Duration(seconds: 90)),
+      );
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
+
   Future<Uint8List> downloadBytes(
     String path, {
     Map<String, dynamic>? queryParameters,
@@ -149,10 +168,7 @@ class ApiClient {
     } on ApiException {
       rethrow;
     } catch (e) {
-      throw ApiException(
-        message: e.toString(),
-        type: ApiErrorType.unknown,
-      );
+      throw ApiException(message: e.toString(), type: ApiErrorType.unknown);
     }
   }
 }
@@ -170,14 +186,25 @@ BaseOptions _defaultDioOptions() {
 }
 
 final apiClientProvider = Provider<ApiClient>((ref) {
+  final key = ref.watch(sessionKeyProvider);
   final storage = ref.watch(secureStorageProvider);
   final sessionNotifier = ref.read(sessionProvider.notifier);
+  final epoch = sessionNotifier.credentialEpoch;
 
   final retryDio = Dio(_defaultDioOptions());
   final mainDio = Dio(_defaultDioOptions());
 
+  ref.onDispose(() {
+    mainDio.close(force: true);
+    retryDio.close(force: true);
+  });
+
   mainDio.interceptors.add(
     AuthInterceptor(
+      isCurrent: () =>
+          ref.mounted &&
+          epoch == sessionNotifier.credentialEpoch &&
+          ref.read(sessionKeyProvider) == key,
       storage: storage,
       retryDio: retryDio,
       onSessionExpired: sessionNotifier.markUnauthenticated,

@@ -1,5 +1,6 @@
+import 'package:flutter/services.dart';
+import 'package:monthly_cards/core/services/business_timezone.dart';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthly_cards/app/router/session_notifier.dart';
@@ -40,6 +41,20 @@ ResponseBody _ok(Object data, {int statusCode = 200}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('device time zone uses IANA names and ignores offsets and missing plugins', () async {
+    const channel = MethodChannel('monthly_cards/timezone');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'zones'
+        ? ['Asia/Dubai', 'GMT+04:00', 'Asia/Dubai'] : 'Asia/Dubai');
+    expect(await BusinessTimezone.current(), 'Asia/Dubai');
+    expect(await BusinessTimezone.available('UTC'), ['Asia/Dubai', 'UTC']);
+    messenger.setMockMethodCallHandler(channel, (_) async => 'GMT+04:00');
+    expect(await BusinessTimezone.current(), isNull);
+    messenger.setMockMethodCallHandler(channel, null);
+    expect(await BusinessTimezone.current(), isNull);
+  });
 
   group('Auth & Geo Models', () {
     test('parses customer AuthUser when contactCode is returned as String', () {

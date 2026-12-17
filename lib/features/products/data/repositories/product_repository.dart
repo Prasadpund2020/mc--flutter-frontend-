@@ -34,7 +34,7 @@ class ProductRepository {
     required num rate,
     num? mrp,
     bool defaultProduct = false,
-    int? initialStock,
+    required int initialStock,
   }) async {
     final res = await _client.post<VendorProduct>(
       ApiEndpoints.products,
@@ -44,7 +44,7 @@ class ProductRepository {
         'rate': rate,
         'mrp': ?mrp,
         'defaultProduct': defaultProduct,
-        'initialStock': ?initialStock,
+        'initialStock': initialStock,
       },
       parser: (raw) => VendorProduct.fromJson(raw as Map<String, dynamic>),
     );

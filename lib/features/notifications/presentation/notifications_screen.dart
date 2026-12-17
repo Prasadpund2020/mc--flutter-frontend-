@@ -30,7 +30,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   bool _loadingMore = false;
   String? _lastTypeFilter;
 
+  int _pageGeneration = 0;
+
   void _resetPagination() {
+    _pageGeneration++;
     _extraNotifications.clear();
     _loadedPage = 1;
     _loadingMore = false;
@@ -38,6 +41,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
   Future<void> _loadMore() async {
     if (_loadingMore) return;
+    final generation = _pageGeneration;
     setState(() => _loadingMore = true);
     try {
       final nextPage = _loadedPage + 1;
@@ -47,7 +51,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 page: nextPage,
                 limit: 50,
               );
-      if (!mounted) return;
+      if (!mounted || generation != _pageGeneration) return;
       final existingIds = _extraNotifications.map((n) => n.id).toSet();
       setState(() {
         _extraNotifications.addAll(
@@ -56,11 +60,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         _loadedPage = nextPage;
       });
     } catch (err) {
-      if (mounted) {
+      if (mounted && generation == _pageGeneration) {
         McToast.showError(context, extractErrorMessage(err));
       }
     } finally {
-      if (mounted) {
+      if (mounted && generation == _pageGeneration) {
         setState(() => _loadingMore = false);
       }
     }
@@ -156,6 +160,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       _lastTypeFilter = _typeFilter;
       _resetPagination();
     }
+    // Later pages belong to this specific first-page result.
+    ref.listen(notificationsListProvider(_typeFilter), (previous, next) {
+      if (next.isLoading) _resetPagination();
+    });
     final listAsync = ref.watch(notificationsListProvider(_typeFilter));
     final loadedItems = listAsync.value?.items;
     if (loadedItems != null && loadedItems.isNotEmpty) {

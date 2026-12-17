@@ -1,3 +1,4 @@
+import 'report_download.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +30,30 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   DateTime _toDate = DateTime.now();
   bool _isDownloading = false;
 
+  final List<CardReportCustomerBucket> _extraCardCustomers = [];
+  ReportPagination? _cardPagination;
+  bool _loadingMoreCards = false;
+
+  final List<PaymentReportCustomerBucket> _extraPaymentCustomers = [];
+  ReportPagination? _paymentPagination;
+  bool _loadingMorePayments = false;
+
+  final List<DriverReportBucket> _extraDrivers = [];
+  ReportPagination? _driverPagination;
+  bool _loadingMoreDrivers = false;
+
+  void _resetPagination() {
+    _extraCardCustomers.clear();
+    _cardPagination = null;
+    _loadingMoreCards = false;
+    _extraPaymentCustomers.clear();
+    _paymentPagination = null;
+    _loadingMorePayments = false;
+    _extraDrivers.clear();
+    _driverPagination = null;
+    _loadingMoreDrivers = false;
+  }
+
   void _onPeriodChanged(int idx) {
     final now = DateTime.now();
     setState(() {
@@ -40,6 +65,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         _fromDate = DateTime(now.year, now.month, 1);
         _toDate = now;
       }
+      _resetPagination();
     });
   }
 
@@ -55,20 +81,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   }) async {
     setState(() => _isDownloading = true);
     try {
-      final bytes =
-          await ref.read(reportRepositoryProvider).downloadReportBytes(
-                endpoint: endpoint,
-                format: format,
-                fromDate: _query.fromDate,
-                toDate: _query.toDate,
-              );
-      final name = '${filenamePrefix}_${_query.fromDate}_${_query.toDate}.$format';
-      await ref.read(fileDownloadServiceProvider).saveAndOpenBytes(
-            bytes: bytes,
-            filename: name,
-            shareOnly: format == 'csv',
-          );
-      if (mounted) {
+      final name = await downloadReportFile(
+        context: context, repository: ref.read(reportRepositoryProvider),
+        files: ref.read(fileDownloadServiceProvider), endpoint: endpoint,
+        format: format, from: _query.fromDate, to: _query.toDate,
+        baseName: '${filenamePrefix}_${_query.fromDate}_${_query.toDate}',
+        share: format == 'csv',
+      );
+      if (mounted && name != null) {
         McToast.showSuccess(context, 'Saved $name');
       }
     } catch (err) {
@@ -106,6 +126,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
     return RefreshIndicator(
       onRefresh: () async {
+        setState(_resetPagination);
         ref.invalidate(cardReportProvider);
         ref.invalidate(paymentReportProvider);
         ref.invalidate(driverReportProvider);
@@ -160,7 +181,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   child: McDateField(
                     label: 'From',
                     selectedDate: _fromDate,
-                    onDateSelected: (d) => setState(() => _fromDate = d),
+                    onDateSelected: (d) => setState(() {
+                      _fromDate = d;
+                      _resetPagination();
+                    }),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
@@ -168,7 +192,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   child: McDateField(
                     label: 'To',
                     selectedDate: _toDate,
-                    onDateSelected: (d) => setState(() => _toDate = d),
+                    onDateSelected: (d) => setState(() {
+                      _toDate = d;
+                      _resetPagination();
+                    }),
                   ),
                 ),
               ],
@@ -235,6 +262,81 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
+  Future<void> _loadMoreCards(ReportPagination current) async {
+    if (_loadingMoreCards || !current.hasMore) return;
+    setState(() => _loadingMoreCards = true);
+    try {
+      final next = await ref.read(reportRepositoryProvider).getCardReport(
+            fromDate: _query.fromDate,
+            toDate: _query.toDate,
+            page: current.page + 1,
+            limit: current.limit,
+          );
+      if (!mounted) return;
+      setState(() {
+        final seen = _extraCardCustomers.map((c) => c.customerId).toSet();
+        for (final c in next.customers) {
+          if (seen.add(c.customerId)) _extraCardCustomers.add(c);
+        }
+        _cardPagination = next.pagination;
+      });
+    } catch (err) {
+      if (mounted) McToast.showError(context, extractErrorMessage(err));
+    } finally {
+      if (mounted) setState(() => _loadingMoreCards = false);
+    }
+  }
+
+  Future<void> _loadMorePayments(ReportPagination current) async {
+    if (_loadingMorePayments || !current.hasMore) return;
+    setState(() => _loadingMorePayments = true);
+    try {
+      final next = await ref.read(reportRepositoryProvider).getPaymentReport(
+            fromDate: _query.fromDate,
+            toDate: _query.toDate,
+            page: current.page + 1,
+            limit: current.limit,
+          );
+      if (!mounted) return;
+      setState(() {
+        final seen = _extraPaymentCustomers.map((c) => c.customerId).toSet();
+        for (final c in next.customers) {
+          if (seen.add(c.customerId)) _extraPaymentCustomers.add(c);
+        }
+        _paymentPagination = next.pagination;
+      });
+    } catch (err) {
+      if (mounted) McToast.showError(context, extractErrorMessage(err));
+    } finally {
+      if (mounted) setState(() => _loadingMorePayments = false);
+    }
+  }
+
+  Future<void> _loadMoreDrivers(ReportPagination current) async {
+    if (_loadingMoreDrivers || !current.hasMore) return;
+    setState(() => _loadingMoreDrivers = true);
+    try {
+      final next = await ref.read(reportRepositoryProvider).getDriverReport(
+            fromDate: _query.fromDate,
+            toDate: _query.toDate,
+            page: current.page + 1,
+            limit: current.limit,
+          );
+      if (!mounted) return;
+      setState(() {
+        final seen = _extraDrivers.map((d) => d.driverId).toSet();
+        for (final d in next.drivers) {
+          if (seen.add(d.driverId)) _extraDrivers.add(d);
+        }
+        _driverPagination = next.pagination;
+      });
+    } catch (err) {
+      if (mounted) McToast.showError(context, extractErrorMessage(err));
+    } finally {
+      if (mounted) setState(() => _loadingMoreDrivers = false);
+    }
+  }
+
   Widget _buildCardReportView(
     BuildContext context,
     AsyncValue<CardReportResponse> async,
@@ -247,6 +349,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       ),
       data: (report) {
         final points = report.buildChartPoints();
+        final seenIds = report.customers.map((c) => c.customerId).toSet();
+        final allCustomers = [
+          ...report.customers,
+          ..._extraCardCustomers.where((c) => seenIds.add(c.customerId)),
+        ];
+        final pagination = _cardPagination ?? report.pagination;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -264,9 +372,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               thirdLabel: 'Amount',
               thirdValue: Formatters.currency(report.totalAmount),
             ),
-            if (report.customers.isNotEmpty) ...[
+            if (allCustomers.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
-              ...report.customers.map(
+              ...allCustomers.map(
                 (c) => Card(
                   margin: const EdgeInsets.only(bottom: AppSpacing.xs + 2),
                   child: ListTile(
@@ -287,6 +395,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   ),
                 ),
               ),
+              if (pagination.hasMore)
+                McLoadMoreFooter(
+                  loadedCount: allCustomers.length,
+                  totalCount: pagination.total,
+                  isLoading: _loadingMoreCards,
+                  onLoadMore: () => _loadMoreCards(pagination),
+                ),
             ],
           ],
         );
@@ -306,6 +421,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       ),
       data: (report) {
         final points = report.buildChartPoints();
+        final seenIds = report.customers.map((c) => c.customerId).toSet();
+        final allCustomers = [
+          ...report.customers,
+          ..._extraPaymentCustomers.where((c) => seenIds.add(c.customerId)),
+        ];
+        final pagination = _paymentPagination ?? report.pagination;
+        final totalCustomerCount =
+            pagination.total > 0 ? pagination.total : allCustomers.length;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -316,17 +439,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               firstLabel: 'Collected',
               firstValue: Formatters.currency(report.grandTotal),
               secondLabel: 'Customers',
-              secondValue: '${report.customers.length}',
+              secondValue: '$totalCustomerCount',
               thirdLabel: 'Avg / Cust',
               thirdValue: Formatters.currency(
-                report.customers.isEmpty
+                totalCustomerCount == 0
                     ? 0
-                    : report.grandTotal / report.customers.length,
+                    : report.grandTotal / totalCustomerCount,
               ),
             ),
-            if (report.customers.isNotEmpty) ...[
+            if (allCustomers.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
-              ...report.customers.map(
+              ...allCustomers.map(
                 (c) => Card(
                   margin: const EdgeInsets.only(bottom: AppSpacing.xs + 2),
                   child: ListTile(
@@ -345,6 +468,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   ),
                 ),
               ),
+              if (pagination.hasMore)
+                McLoadMoreFooter(
+                  loadedCount: allCustomers.length,
+                  totalCount: pagination.total,
+                  isLoading: _loadingMorePayments,
+                  onLoadMore: () => _loadMorePayments(pagination),
+                ),
             ],
           ],
         );
@@ -364,6 +494,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       ),
       data: (report) {
         final points = report.buildChartPoints();
+        final seenIds = report.drivers.map((d) => d.driverId).toSet();
+        final allDrivers = [
+          ...report.drivers,
+          ..._extraDrivers.where((d) => seenIds.add(d.driverId)),
+        ];
+        final pagination = _driverPagination ?? report.pagination;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -378,9 +514,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               thirdLabel: 'Collected',
               thirdValue: Formatters.currency(report.collectedAmount),
             ),
-            if (report.drivers.isNotEmpty) ...[
+            if (allDrivers.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
-              ...report.drivers.map(
+              ...allDrivers.map(
                 (d) => Card(
                   margin: const EdgeInsets.only(bottom: AppSpacing.xs + 2),
                   child: ListTile(
@@ -401,6 +537,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   ),
                 ),
               ),
+              if (pagination.hasMore)
+                McLoadMoreFooter(
+                  loadedCount: allDrivers.length,
+                  totalCount: pagination.total,
+                  isLoading: _loadingMoreDrivers,
+                  onLoadMore: () => _loadMoreDrivers(pagination),
+                ),
             ],
           ],
         );

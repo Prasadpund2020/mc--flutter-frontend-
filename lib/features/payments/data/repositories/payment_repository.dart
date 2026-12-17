@@ -1,11 +1,17 @@
+import '../../../../core/services/pending_save.dart';
+
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../models/payment_models.dart';
 
 /// Repository for `/api/v1/payments/*` endpoints.
 class PaymentRepository {
-  PaymentRepository(this._client);
+  PaymentRepository(this._client, [this._saves]);
+  final PendingSave? _saves;
 
   final ApiClient _client;
 
@@ -13,6 +19,8 @@ class PaymentRepository {
     int? customerId,
     String? search,
     String status = 'all',
+    String customerStatus = 'all',
+    String sort = 'name',
     int page = 1,
     int limit = 50,
   }) async {
@@ -22,6 +30,8 @@ class PaymentRepository {
         'customerId': ?customerId,
         if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
         'status': status,
+        'customerStatus': customerStatus,
+        'sort': sort,
         'page': page,
         'limit': limit,
       },
@@ -31,13 +41,8 @@ class PaymentRepository {
     return res.data;
   }
 
-  Future<String> exportCsv() async {
-    final res = await _client.get<String>(
-      ApiEndpoints.paymentsExport,
-      parser: (raw) => raw is String ? raw : raw.toString(),
-    );
-    return res.data;
-  }
+  Future<Uint8List> exportCsv() =>
+      _client.downloadBytes(ApiEndpoints.paymentsExport);
 
   Future<CustomerPaymentHistoryResponse> getCustomerHistory(
     int customerId, {
@@ -67,7 +72,8 @@ class PaymentRepository {
     final res = await _client.post<PaymentReminderResult>(
       ApiEndpoints.remindCustomerPayment(customerId),
       data: {
-        if (message != null && message.trim().isNotEmpty) 'message': message.trim(),
+        if (message != null && message.trim().isNotEmpty)
+          'message': message.trim(),
       },
       parser: (raw) =>
           PaymentReminderResult.fromJson(raw as Map<String, dynamic>),
@@ -120,10 +126,12 @@ class PaymentRepository {
     String paymentMode = 'cash',
     String paymentText = '',
     String collect = '',
+    String? recipient,
   }) async {
-    final res = await _client.post<PaymentEntryItem>(
-      ApiEndpoints.payments,
-      data: {
+    final queue = _saves;
+    if (queue == null) throw StateError('Sign in before saving');
+    final result = await queue.submit({
+      'payment': {
         'customerId': customerId,
         'amount': amount,
         'date': ?date,
@@ -131,10 +139,10 @@ class PaymentRepository {
         'paymentMode': paymentMode,
         'paymentText': paymentText,
         'collect': collect,
+        'recipient': ?recipient,
       },
-      parser: (raw) => PaymentEntryItem.fromJson(raw as Map<String, dynamic>),
-    );
-    return res.data;
+    });
+    return PaymentEntryItem.fromJson(result['payment'] as Map<String, dynamic>);
   }
 
   Future<PaymentEntryItem> updatePayment(
@@ -168,5 +176,8 @@ class PaymentRepository {
 }
 
 final paymentRepositoryProvider = Provider<PaymentRepository>((ref) {
-  return PaymentRepository(ref.watch(apiClientProvider));
+  return PaymentRepository(
+    ref.watch(apiClientProvider),
+    ref.watch(pendingSaveProvider),
+  );
 });

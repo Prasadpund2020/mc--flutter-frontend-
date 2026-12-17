@@ -37,6 +37,7 @@ class CardEntryItem {
     required this.emptyCan,
     required this.balanceCan,
     required this.rate,
+    this.gstPercent = 0,
     required this.amount,
     this.returnable = true,
     this.deliveredBy,
@@ -60,6 +61,7 @@ class CardEntryItem {
   final int emptyCan;
   final int balanceCan;
   final double rate;
+  final double gstPercent;
   final double amount;
   final bool returnable;
   final String? deliveredBy;
@@ -71,8 +73,10 @@ class CardEntryItem {
   factory CardEntryItem.fromJson(Map<String, dynamic> json) {
     final purchase = _parseDouble(json['purchaseCan'] ?? json['purchase_can']);
     final rate = _parseDouble(json['rate']);
-    final amountRaw = json['amount'];
-    final amount = amountRaw != null ? _parseDouble(amountRaw) : (purchase * rate);
+    final amountRaw = json['lineTotal'] ?? json['amount'];
+    final amount = amountRaw != null
+        ? _parseDouble(amountRaw)
+        : (purchase * rate);
 
     return CardEntryItem(
       cardId: _parseInt(json['cardId'] ?? json['card_id'] ?? json['id']),
@@ -80,7 +84,8 @@ class CardEntryItem {
       customerName:
           (json['customerName'] ?? json['customer_name']) as String? ?? '',
       customerContact:
-          (json['customerContact'] ?? json['customer_contact']) as String? ?? '',
+          (json['customerContact'] ?? json['customer_contact']) as String? ??
+          '',
       vendorId: _parseInt(json['vendorId'] ?? json['vendor_id']),
       driverId: _parseInt(json['driverId'] ?? json['driver_id']),
       productId: _parseInt(json['productId'] ?? json['product_id']),
@@ -92,11 +97,13 @@ class CardEntryItem {
       emptyCan: _parseInt(json['emptyCan'] ?? json['empty_can']),
       balanceCan: _parseInt(json['balanceCan'] ?? json['balance_can']),
       rate: rate,
+      gstPercent: _parseDouble(json['gstPercent']),
       amount: amount,
       returnable: _parseYesBool(json['returnable'], fallback: true),
       deliveredBy: (json['deliveredBy'] ?? json['delivered_by']) as String?,
       canEdit: json['canEdit'] == true,
-      isManualBalance: json['isManualBalance'] == true ||
+      isManualBalance:
+          json['isManualBalance'] == true ||
           json['is_manual_balance'] == 1 ||
           json['is_manual_balance'] == true,
       balanceNote: (json['balanceNote'] ?? json['balance_note']) as String?,
@@ -145,7 +152,8 @@ class DailyCardsResponse {
     final rawSummary =
         json['summary'] as Map<String, dynamic>? ?? const <String, dynamic>{};
     final rawPagination =
-        json['pagination'] as Map<String, dynamic>? ?? const <String, dynamic>{};
+        json['pagination'] as Map<String, dynamic>? ??
+        const <String, dynamic>{};
 
     return DailyCardsResponse(
       items: rawItems
@@ -159,8 +167,34 @@ class DailyCardsResponse {
   }
 }
 
+class PendingDelivery {
+  const PendingDelivery({required this.id, required this.qty, this.time = '', this.quotedRate, this.quotedGst});
+  final num? quotedRate;
+  final num? quotedGst;
+
+  final int id;
+  final int qty;
+  final String time;
+
+  factory PendingDelivery.fromJson(Map<String, dynamic> json) =>
+      PendingDelivery(
+        id: _parseInt(json['id']),
+        quotedRate: json['quotedRate'] as num?,
+        quotedGst: json['quotedGst'] as num?,
+        qty: _parseInt(json['qty']),
+        time: json['deliveryTime'] as String? ?? '',
+      );
+}
+
 class CardEntryPreview {
+  final double gstPercent;
+  double taxFor(num qty) {
+    final basePaise = (qty * (rate * 100).round()).round();
+    return (basePaise * (gstPercent * 100).round() / 20000).round() / 50;
+  }
+  double totalFor(num qty) => (qty * (rate * 100).round()).round() / 100 + taxFor(qty);
   const CardEntryPreview({
+    this.gstPercent = 0,
     required this.customerId,
     required this.customerName,
     required this.productId,
@@ -172,6 +206,8 @@ class CardEntryPreview {
     this.currentStock = 0,
     this.stockDate,
     this.pendingOrderQty = 0,
+    this.pendingOrders = const [],
+    this.existingQuantities = const [],
   });
 
   final int customerId;
@@ -185,9 +221,12 @@ class CardEntryPreview {
   final int currentStock;
   final String? stockDate;
   final double pendingOrderQty;
+  final List<PendingDelivery> pendingOrders;
+  final List<num> existingQuantities;
 
   factory CardEntryPreview.fromJson(Map<String, dynamic> json) {
     return CardEntryPreview(
+      gstPercent: _parseDouble(json['gstPercent']),
       customerId: _parseInt(json['customerId']),
       customerName: (json['customerName'] as String?) ?? '',
       productId: _parseInt(json['productId']),
@@ -198,6 +237,11 @@ class CardEntryPreview {
       checkStock: _parseYesBool(json['checkStock']),
       currentStock: _parseInt(json['currentStock']),
       stockDate: json['stockDate'] as String?,
+      existingQuantities: (json['existingQuantities'] as List? ?? const []).whereType<num>().toList(),
+      pendingOrders: (json['pendingOrders'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(PendingDelivery.fromJson)
+          .toList(),
       pendingOrderQty: _parseDouble(json['pendingOrderQty']),
     );
   }
@@ -232,7 +276,8 @@ class MonthlyCardProductInfo {
       name: (json['name'] as String?) ?? '',
       unit: (json['unit'] as String?) ?? '',
       screenName: (json['screenName'] as String?) ?? '',
-      columns: (json['columns'] as List<dynamic>?)
+      columns:
+          (json['columns'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const ['Date', 'Sold', 'Empty', 'Balance'],
@@ -335,7 +380,8 @@ class CardPeriodRow {
   factory CardPeriodRow.fromJson(Map<String, dynamic> json) {
     final year = _parseInt(json['year']);
     final month = json['month'] != null ? _parseInt(json['month']) : null;
-    final label = (json['label'] as String?) ??
+    final label =
+        (json['label'] as String?) ??
         (json['monthName'] as String?) ??
         (month != null ? '$month/$year' : '$year');
 

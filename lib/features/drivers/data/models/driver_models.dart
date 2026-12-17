@@ -156,3 +156,21 @@ class DriverPayoutLedger {
     );
   }
 }
+
+class DirectReceipt {
+  DirectReceipt.fromJson(Map<String, dynamic> data)
+      : id = data['id'] as int,
+        driverId = data['driverId'] as int,
+        driver = data['driverName'] ?? 'Driver #${data['driverId']}',
+        customer = data['customerName'] ?? 'Customer #${data['customerId']}',
+        amount = num.parse(data['amount'].toString()),
+        reference = data['referenceText'] ?? '',
+        mode = data['mode'].toString().toUpperCase(),
+        when = "${data['paymentDate']} ${data['paymentTime']}",
+        status = data['status'] as String;
+
+  final int id, driverId;
+  final String driver, customer, mode, reference, when, status;
+  final num amount;
+  bool get pending => status == 'pending';
+}

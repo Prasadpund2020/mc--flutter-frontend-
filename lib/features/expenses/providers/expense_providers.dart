@@ -1,4 +1,7 @@
+import '../../../core/services/data_changes.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../data/models/expense_models.dart';
 import '../data/repositories/expense_repository.dart';
 
@@ -27,19 +30,24 @@ class ExpenseFilter {
   int get hashCode => Object.hash(search, type, fromDate, toDate);
 }
 
-final expensesListProvider =
-    FutureProvider.family<ExpensesListResponse, ExpenseFilter>((ref, filter) {
-  return ref.watch(expenseRepositoryProvider).listExpenses(
-        search: filter.search,
-        type: filter.type,
-        fromDate: filter.fromDate,
-        toDate: filter.toDate,
-      );
-});
+final expensesListProvider = FutureProvider.autoDispose
+    .family<ExpensesListResponse, ExpenseFilter>((ref, filter) {
+      watchChanges(ref, const [Change.expense]);
+      return ref
+          .watch(expenseRepositoryProvider)
+          .listExpenses(
+            search: filter.search,
+            type: filter.type,
+            fromDate: filter.fromDate,
+            toDate: filter.toDate,
+          );
+    });
 
-final expenseSuggestionsProvider = FutureProvider<ExpenseSuggestions>((ref) {
-  return ref.watch(expenseRepositoryProvider).getSuggestions();
-});
+final expenseSuggestionsProvider =
+    FutureProvider.autoDispose<ExpenseSuggestions>((ref) {
+      watchChanges(ref, const [Change.expense]);
+      return ref.watch(expenseRepositoryProvider).getSuggestions();
+    });
 
 class ExpenseController extends Notifier<AsyncValue<void>> {
   @override
@@ -99,12 +107,11 @@ class ExpenseController extends Notifier<AsyncValue<void>> {
   }
 
   void _invalidate() {
-    ref.invalidate(expensesListProvider);
-    ref.invalidate(expenseSuggestionsProvider);
+    ref.invalidate(changeProvider(Change.expense));
   }
 }
 
 final expenseControllerProvider =
     NotifierProvider<ExpenseController, AsyncValue<void>>(
-  ExpenseController.new,
-);
+      ExpenseController.new,
+    );

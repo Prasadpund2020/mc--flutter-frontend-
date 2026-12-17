@@ -57,6 +57,7 @@ class VendorProfile {
     this.location = '',
     this.professionType = 'water',
     this.defaultRate = 0,
+    this.timezone = '',
     this.gst = '',
     this.upid = '',
     this.bankname = '',
@@ -83,6 +84,7 @@ class VendorProfile {
   final String location;
   final String professionType;
   final int defaultRate;
+  final String timezone;
   final String gst;
   final String upid;
   final String bankname;
@@ -110,6 +112,7 @@ class VendorProfile {
       location: (json['location'] as String?) ?? '',
       professionType: (json['professionType'] as String?) ?? 'water',
       defaultRate: (json['defaultRate'] as num?)?.toInt() ?? 0,
+      timezone: (json['timezone'] as String?) ?? '',
       gst: (json['gst'] as String?) ?? '',
       upid: (json['upid'] as String?) ?? '',
       bankname: (json['bankname'] as String?) ?? '',

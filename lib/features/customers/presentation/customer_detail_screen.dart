@@ -70,16 +70,19 @@ class CustomerDetailScreen extends ConsumerWidget {
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: McKpiCard(
-                      label: customer.summary!.paymentStatus == 'advance'
-                          ? 'Advance'
-                          : 'Due',
+                      label: switch (customer.summary!.paymentStatus) {
+                        'advance' => 'Advance',
+                        'settled' => 'Settled',
+                        _ => 'Due',
+                      },
                       value:
                           Formatters.currency(customer.summary!.paymentBalance),
                       icon: Icons.currency_rupee_rounded,
-                      accentColor:
-                          customer.summary!.paymentStatus == 'advance'
-                              ? AppColors.activeGreen
-                              : AppColors.warning,
+                      accentColor: switch (customer.summary!.paymentStatus) {
+                        'advance' => AppColors.activeGreen,
+                        'settled' => AppColors.mutedText,
+                        _ => AppColors.warning,
+                      },
                     ),
                   ),
                 ],
@@ -385,7 +388,18 @@ class CustomerDetailScreen extends ConsumerWidget {
     WidgetRef ref,
     int customerId,
   ) async {
-    final products = ref.read(productsListProvider).value?.active ?? const [];
+    final subscription = ProviderScope.containerOf(context, listen: false)
+        .listen(productsListProvider.future, (_, _) {});
+    final List<VendorProduct> products;
+    try {
+      products = (await subscription.read()).active;
+    } catch (error) {
+      if (context.mounted) McToast.showError(context, extractErrorMessage(error));
+      return;
+    } finally {
+      subscription.close();
+    }
+    if (!context.mounted) return;
     if (products.isEmpty) {
       McToast.showInfo(context, 'Add products in My Products first.');
       return;

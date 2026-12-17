@@ -1,3 +1,4 @@
+import '../../features/products/presentation/inventory_verification_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -52,6 +53,7 @@ class _RouterRefreshNotifier extends ChangeNotifier {
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
   ref.listen<SessionState>(sessionProvider, (_, _) => refreshNotifier.refresh());
+  ref.listen(inventoryVerificationProvider, (_, _) => refreshNotifier.refresh());
   ref.onDispose(refreshNotifier.dispose);
 
   return GoRouter(
@@ -68,6 +70,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       if (!session.isAuthenticated && !isPublicRoute) {
         return RouteNames.loginPath;
       }
+      if (session.isAuthenticated && session.role != AppUserRole.customer) {
+        final verification = ref.read(inventoryVerificationProvider);
+        if (verification.hasValue && verification.value?['verified'] == false) {
+          return location == inventoryPath ? null : inventoryPath;
+        }
+      }
+      if (session.isAuthenticated && location == inventoryPath) {
+        return session.role == AppUserRole.customer
+            ? RouteNames.dailyEntriesPath
+            : RouteNames.customersPath;
+      }
       if (session.isAuthenticated &&
           (location == RouteNames.loginPath ||
               location == RouteNames.registerPath)) {
@@ -83,6 +96,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
+      GoRoute(path: inventoryPath, builder: (_, _) => const InventoryVerificationScreen()),
       GoRoute(
         path: RouteNames.loginPath,
         name: RouteNames.login,
@@ -392,11 +406,6 @@ class _MainAppShellState extends ConsumerState<_MainAppShell> {
             ref.invalidate(notificationsListProvider(null));
             context.push(RouteNames.notificationsPath);
           },
-        ),
-        IconButton(
-          tooltip: l10n.tr('change_language', defaultValue: 'Change Language'),
-          icon: const Icon(Icons.translate_rounded, color: AppColors.surface),
-          onPressed: () => LanguagePickerSheet.show(context),
         ),
       ],
       drawer: ref.watch(appDrawerBuilderProvider)(

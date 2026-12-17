@@ -52,7 +52,7 @@ class InvoiceLineItem {
     required this.qty,
     required this.rate,
     required this.amount,
-    this.gstPercent = 18,
+    this.gstPercent = 0,
   });
 
   final int srNo;
@@ -71,7 +71,7 @@ class InvoiceLineItem {
       qty: _bDouble(json['qty']),
       rate: _bDouble(json['rate']),
       amount: _bDouble(json['amount']),
-      gstPercent: _bDouble(json['gstPercent'], 18),
+      gstPercent: _bDouble(json['gstPercent']),
     );
   }
 }

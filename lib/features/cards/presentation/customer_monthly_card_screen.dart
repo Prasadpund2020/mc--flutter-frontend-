@@ -1,3 +1,7 @@
+import '../data/repositories/card_repository.dart';
+import 'deleted_entries.dart';
+import '../../../core/services/pending_save.dart';
+import 'jar_conflict_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -84,6 +88,34 @@ class _CustomerMonthlyCardScreenState
 
     if (result == null || !mounted) return;
 
+    CardEntryPreview? quote;
+    if (existing == null) {
+      try {
+        quote = await ref.read(cardRepositoryProvider).getPreview(
+          customerId: widget.customerId, productId: result.productId,
+          date: Formatters.isoDate(result.date),
+        );
+      } catch (e) {
+        if (mounted) McToast.showError(context, extractErrorMessage(e));
+        return;
+      }
+      if (!mounted) return;
+    }
+    final percent = existing?.gstPercent ?? quote!.gstPercent;
+    final rate = existing == null ? quote!.rate : result.rate ?? existing.rate;
+    if (percent > 0 && result.sold > 0) {
+      final amount = (result.sold * (rate * 100).round()).round();
+      final tax = (amount * (percent * 100).round() / 20000).round() / 50;
+      final ok = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+        title: const Text('Confirm delivery total'),
+        content: Text('GST $percent%  ${Formatters.currency(tax)}\nTotal including GST  ${Formatters.currency(amount / 100 + tax)}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Save entry')),
+        ],
+      ));
+      if (!mounted || ok != true) return;
+    }
     final controller = ref.read(cardControllerProvider.notifier);
     CardEntryItem? savedItem;
     if (existing != null) {
@@ -97,6 +129,8 @@ class _CustomerMonthlyCardScreenState
       );
     } else {
       savedItem = await controller.createCardEntry(
+        expectedRate: quote!.rate,
+        expectedGst: quote.gstPercent,
         customerId: widget.customerId,
         productId: result.productId,
         purchaseCan: result.sold,
@@ -111,6 +145,8 @@ class _CustomerMonthlyCardScreenState
     if (!mounted) return;
     final st = ref.read(cardControllerProvider);
     if (st.hasError || savedItem == null) {
+      if (st.error is SavePending) return;
+      if (showJarConflict(context, ref, st.error)) return;
       McToast.showError(
         context,
         extractErrorMessage(st.error ?? 'Failed to update card entry'),
@@ -154,27 +190,24 @@ class _CustomerMonthlyCardScreenState
   }
 
   Future<void> _confirmDelete(CardEntryItem item) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Entry'),
-        content: Text('Delete entry on ${item.date}?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('No'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final Map<String, dynamic> preview;
+    try {
+      preview = await ref.read(cardRepositoryProvider).deletionPreview(item.cardId);
+    } catch (error) {
+      if (mounted && !showJarConflict(context, ref, error)) {
+        McToast.showError(context, extractErrorMessage(error));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final remove = await showDialog<bool>(
+      context: context, builder: (_) => DeleteEntryDialog(preview: preview),
     );
-    if (confirmed != true || !mounted) return;
+    if (remove == null || !mounted) return;
 
     final ok = await ref.read(cardControllerProvider.notifier).deleteCardEntry(
+          revision: preview['revision'] as String,
+          removePayment: remove,
           cardId: item.cardId,
           customerId: widget.customerId,
         );
@@ -182,6 +215,7 @@ class _CustomerMonthlyCardScreenState
     if (ok) {
       McToast.showSuccess(context, 'Entry deleted');
     } else {
+      if (showJarConflict(context, ref, ref.read(cardControllerProvider).error)) return;
       McToast.showError(
         context,
         extractErrorMessage(
@@ -255,6 +289,8 @@ class _CustomerMonthlyCardScreenState
 
     final content = Column(
       children: [
+        if (widget.embedded && role == AppUserRole.vendor)
+          DeletedButton(customerId: widget.customerId),
         Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.lg,
@@ -642,6 +678,7 @@ class _CustomerMonthlyCardScreenState
       title: monthlyData?.customerName.isNotEmpty == true
           ? '${monthlyData!.customerName} Card'
           : 'Monthly Card',
+      actions: [if (role == AppUserRole.vendor) DeletedButton(customerId: widget.customerId)],
       body: content,
     );
   }
@@ -675,6 +712,7 @@ class _CustomerMonthlyCardScreenState
         'Jar balance adjusted to ${created.balanceCan}',
       );
     } else {
+      if (showJarConflict(context, ref, ref.read(cardControllerProvider).error)) return;
       McToast.showError(
         context,
         extractErrorMessage(

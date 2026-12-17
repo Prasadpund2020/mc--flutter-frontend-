@@ -1,24 +1,33 @@
+import '../../../core/services/data_changes.dart';
+
 import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../app/router/session_notifier.dart';
 import '../../auth/data/models/auth_models.dart';
 import '../../auth/data/repositories/auth_repository.dart';
 import '../data/models/vendor_profile_models.dart';
 import '../data/repositories/vendor_settings_repository.dart';
 
-final vendorProfileProvider = FutureProvider<VendorProfile>((ref) {
+final vendorProfileProvider = FutureProvider.autoDispose<VendorProfile>((ref) {
+  watchChanges(ref, const []);
   return ref.watch(vendorSettingsRepositoryProvider).getProfile();
 });
 
-final vendorUsageDetailProvider = FutureProvider<VendorUsageSummary>((ref) {
-  return ref.watch(authRepositoryProvider).getVendorUsage();
-});
+final vendorUsageDetailProvider =
+    FutureProvider.autoDispose<VendorUsageSummary>((ref) {
+      watchChanges(ref, const [Change.driver, Change.customer, Change.product]);
+      return ref.watch(authRepositoryProvider).getVendorUsage();
+    });
 
-final stockSettingProvider = FutureProvider<bool>((ref) {
+final stockSettingProvider = FutureProvider.autoDispose<bool>((ref) {
+  watchChanges(ref, const []);
   return ref.watch(vendorSettingsRepositoryProvider).getStockSetting();
 });
 
-final tutorialsProvider = FutureProvider<List<TutorialItem>>((ref) {
+final tutorialsProvider = FutureProvider.autoDispose<List<TutorialItem>>((ref) {
+  watchChanges(ref, const []);
   return ref.watch(vendorSettingsRepositoryProvider).getTutorials();
 });
 
@@ -39,6 +48,7 @@ class VendorSettingsController extends Notifier<AsyncValue<void>> {
     int? cityId,
     String? location,
     int? defaultRate,
+    String? timezone,
     String? gst,
     String? upid,
     String? bankname,
@@ -58,6 +68,7 @@ class VendorSettingsController extends Notifier<AsyncValue<void>> {
         cityId: cityId,
         location: location,
         defaultRate: defaultRate,
+        timezone: timezone,
         gst: gst,
         upid: upid,
         bankname: bankname,
@@ -68,7 +79,9 @@ class VendorSettingsController extends Notifier<AsyncValue<void>> {
       ref.invalidate(vendorProfileProvider);
       final currentUser = ref.read(sessionProvider).user;
       if (currentUser != null) {
-        ref.read(sessionProvider.notifier).updateUser(
+        ref
+            .read(sessionProvider.notifier)
+            .updateUser(
               AuthUser(
                 role: currentUser.role,
                 name: updated.name,
@@ -120,20 +133,6 @@ class VendorSettingsController extends Notifier<AsyncValue<void>> {
     }
   }
 
-  Future<bool?> toggleStockSetting(bool enabled) async {
-    state = const AsyncLoading();
-    try {
-      final result = await _repo.updateStockSetting(enabled);
-      ref.invalidate(stockSettingProvider);
-      ref.invalidate(vendorProfileProvider);
-      state = const AsyncData(null);
-      return result;
-    } catch (err, st) {
-      state = AsyncError(err, st);
-      return null;
-    }
-  }
-
   Future<bool> submitHelpQuery({
     required String name,
     required String mobile,
@@ -161,5 +160,5 @@ class VendorSettingsController extends Notifier<AsyncValue<void>> {
 
 final vendorSettingsControllerProvider =
     NotifierProvider<VendorSettingsController, AsyncValue<void>>(
-  VendorSettingsController.new,
-);
+      VendorSettingsController.new,
+    );

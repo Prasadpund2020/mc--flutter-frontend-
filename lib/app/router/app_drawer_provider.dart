@@ -19,6 +19,24 @@ final appDrawerBuilderProvider = Provider<
       void Function(int branchIndex)? onSelectBranch,
     })>((ref) {
   return (context, scaffoldKey, {onSelectBranch}) {
+    return _AppDrawer(
+      scaffoldKey: scaffoldKey,
+      onSelectBranch: onSelectBranch,
+    );
+  };
+});
+
+class _AppDrawer extends ConsumerWidget {
+  const _AppDrawer({
+    required this.scaffoldKey,
+    this.onSelectBranch,
+  });
+
+  final GlobalKey<ScaffoldState> scaffoldKey;
+  final void Function(int branchIndex)? onSelectBranch;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final l10n = ref.watch(l10nProvider);
     final role = session.role;
@@ -43,8 +61,9 @@ final appDrawerBuilderProvider = Provider<
     }
 
     void goBranch(int index, String fallbackPath) {
-      if (onSelectBranch != null) {
-        onSelectBranch(index);
+      final selectBranch = onSelectBranch;
+      if (selectBranch != null) {
+        selectBranch(index);
       } else {
         afterDrawerClose(() => GoRouter.maybeOf(context)?.go(fallbackPath));
       }
@@ -307,8 +326,8 @@ final appDrawerBuilderProvider = Provider<
         ),
       ],
     );
-  };
-});
+  }
+}
 
 
 String? _resolveDrawerAvatarUrl(String? logo) {

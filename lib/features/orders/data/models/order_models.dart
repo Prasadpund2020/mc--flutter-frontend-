@@ -81,7 +81,9 @@ class OrderItem {
   final String orderReminder;
   final OrderPermissions permissions;
 
-  bool get isPending => status == 'pending';
+  bool get isOverdue => status == 'overdue';
+  bool get isExpired => status == 'expired';
+  bool get isPending => status == 'pending' || isOverdue;
   bool get isCompleted => status == 'completed';
   bool get isCancelled => status == 'delete';
 
@@ -117,12 +119,14 @@ class OrdersListResponse {
   const OrdersListResponse({
     required this.items,
     this.total = 0,
+    this.overdueCount = 0,
     this.page = 1,
     this.limit = 50,
   });
 
   final List<OrderItem> items;
   final int total;
+  final int overdueCount;
   final int page;
   final int limit;
 
@@ -135,6 +139,7 @@ class OrdersListResponse {
       items: rawItems
           .map((e) => OrderItem.fromJson(e as Map<String, dynamic>))
           .toList(),
+      overdueCount: _parseOrderInt(json['overdueCount']),
       total: _parseOrderInt(pagination['total'], rawItems.length),
       page: _parseOrderInt(pagination['page'], 1),
       limit: _parseOrderInt(pagination['limit'], 50),

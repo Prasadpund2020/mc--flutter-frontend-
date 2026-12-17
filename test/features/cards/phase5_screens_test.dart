@@ -19,7 +19,7 @@ void main() {
     return SharedPreferences.getInstance();
   }
 
-  testWidgets('DailyEntriesScreen renders customer form, WhatsApp share, and summary bar', (
+  testWidgets('DailyEntriesScreen renders customer form, WhatsApp share, and order choices', (
     tester,
   ) async {
     final prefs = await setupPrefs();
@@ -53,6 +53,11 @@ void main() {
               rate: 35,
               returnable: true,
               previousBottleBalance: 6,
+              currentStock: 3, checkStock: true,
+              pendingOrders: [
+                PendingDelivery(id: 101, qty: 5),
+                PendingDelivery(id: 102, qty: 2),
+              ],
             ),
           ),
           dailyCardsProvider.overrideWith(
@@ -88,10 +93,41 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Customer 1'), findsWidgets);
+    await tester.tap(find.byIcon(Icons.add_rounded).first);
+    await tester.pumpAndSettle();
     expect(find.text('Share on WhatsApp'), findsOneWidget);
     expect(find.text('Submit'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
-    expect(find.text('Total'), findsOneWidget);
+    expect(find.text('Use Order'), findsNWidgets(2));
+    await tester.ensureVisible(find.text('Use Order').first);
+    await tester.tap(find.text('Use Order').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Save & Complete'), findsOneWidget);
+    expect(find.text('Sold: 5 (ordered quantity)'), findsOneWidget);
+    expect(find.textContaining('Insufficient stock'), findsOneWidget);
+    expect(find.text('Add stock'), findsOneWidget);
+    await tester.ensureVisible(find.text('Separate Entry'));
+    await tester.tap(find.text('Separate Entry'));
+    await tester.pumpAndSettle();
+    expect(find.text('All orders will stay pending.'), findsOneWidget);
+    expect(find.text('Payment Mode'), findsNothing);
+    final amount = find.byType(TextFormField).last;
+    await tester.enterText(amount, '80');
+    await tester.pumpAndSettle();
+    for (final label in ['CASH', 'ONLINE', 'UPI', 'CHEQUE']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.ensureVisible(find.text('UPI'));
+    await tester.tap(find.text('UPI'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'UPI')).selected, isTrue);
+    await tester.enterText(find.byType(TextFormField).last, 'REF123');
+    await tester.enterText(find.byWidgetPredicate(
+      (w) => w is EditableText && w.controller.text == '80',
+    ), '0');
+    await tester.pumpAndSettle();
+    expect(find.text('Payment Mode'), findsNothing);
+    expect(find.text('Save & Complete'), findsNothing);
   });
 
   testWidgets('CustomerMonthlyCardScreen renders Daily, Monthly, and Yearly tabs', (
@@ -166,7 +202,44 @@ void main() {
     expect(find.text('Sold: 3 • Empty: 2 • Bal: 7'), findsOneWidget);
   });
 
-  testWidgets('OrdersScreen renders upcoming orders with Complete & Postpone chips', (
+  testWidgets('Overdue shortcut opens actionable Past orders and expired details stay read-only', (tester) async {
+    final prefs = await setupPrefs();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        ordersListProvider.overrideWith((ref, filter) async {
+          if (filter.mode == 'upcoming') {
+            return const OrdersListResponse(items: [], overdueCount: 1);
+          }
+          final expired = filter.status == 'expired';
+          return OrdersListResponse(overdueCount: 1, total: 1, items: [
+            OrderItem(id: 7, customerId: 12, customerName: 'Rahul',
+              productId: 4, productName: 'Jar', date: '2026-12-12', qty: 5,
+              status: expired ? 'expired' : 'overdue',
+              permissions: expired ? const OrderPermissions() :
+                const OrderPermissions(canPostpone: true, canCancel: true, canComplete: true)),
+          ]);
+        }),
+      ],
+      child: const MaterialApp(home: OrdersScreen()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review overdue orders (1)'));
+    await tester.pumpAndSettle();
+    for (final text in ['Overdue', 'Add Entry', 'Reschedule', 'Close']) {
+      expect(find.text(text), findsOneWidget);
+    }
+    await tester.tap(find.text('Expired'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rahul'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('read-only'), findsOneWidget);
+    for (final text in ['Reopen', 'Add Entry', 'Reschedule', 'Close', 'Edit', 'Cancel Order']) {
+      expect(find.text(text), findsNothing);
+    }
+  });
+
+  testWidgets('OrdersScreen renders upcoming orders with Add Entry and no standalone Complete', (
     tester,
   ) async {
     final prefs = await setupPrefs();
@@ -175,6 +248,17 @@ void main() {
       ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
+          allActiveCustomersProvider.overrideWith((ref) async => const []),
+          customerProductsProvider(12).overrideWith((ref) async => const [
+            CustomerProductAssignment(
+              assignmentId: 1, productId: 4, productName: '20 Ltr Jar', rate: 40,
+            ),
+          ]),
+          cardPreviewProvider.overrideWith((ref, query) async => const CardEntryPreview(
+            customerId: 12, customerName: 'Ali Mohammed', productId: 4,
+            productName: '20 Ltr Jar', rate: 40, returnable: true,
+            previousBottleBalance: 0, pendingOrders: [PendingDelivery(id: 55, qty: 4)],
+          )),
           ordersListProvider(const OrderFilter(mode: 'upcoming')).overrideWith(
             (ref) async => const OrdersListResponse(
               items: [
@@ -208,8 +292,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Ali Mohammed'), findsOneWidget);
-    expect(find.text('Complete'), findsOneWidget);
+    expect(find.text('Complete'), findsNothing);
+    expect(find.text('Add Entry'), findsOneWidget);
     expect(find.text('Postpone'), findsOneWidget);
+    await tester.tap(find.text('Add Entry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sold: 4 (ordered quantity)'), findsOneWidget);
+    expect(find.text('Separate Entry'), findsNothing);
+    expect(find.text('Save & Complete'), findsOneWidget);
   });
 
   testWidgets('DailyEntriesScreen handles reloaded non-identical product items and customer switch', (
@@ -291,13 +381,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Normal 20 Ltr Jar (₹35)'), findsOneWidget);
-
-    await tester.tap(find.text('Customer 1'));
+    await tester.tap(find.byIcon(Icons.add_rounded).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Customer 2').last);
+    expect(find.textContaining('Normal 20 Ltr Jar'), findsWidgets);
+    expect(find.text('Pending orders'), findsNothing);
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-
-    expect(find.text('Chilled Camper (₹45)'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.add_rounded).last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chilled Camper'), findsWidgets);
   });
 }

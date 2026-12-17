@@ -65,7 +65,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
     final invoicesAsync = ref.watch(invoicesListProvider(widget.customerId));
 
     return McScaffold(
-      title: 'GST Invoices',
+      title: 'Invoices',
       enableDrawer: true,
       actions: [
         if (role == AppUserRole.vendor)
@@ -131,18 +131,16 @@ class _CreateInvoiceSheet extends ConsumerStatefulWidget {
 }
 
 class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
-  final _gstController = TextEditingController();
   CustomerItem? _selectedCustomer;
   DateTime _fromDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime _toDate = DateTime.now();
-  bool _includeGst = true;
+
   InvoicePreviewData? _preview;
   bool _isPreviewing = false;
   String? _sheetError;
 
   @override
   void dispose() {
-    _gstController.dispose();
     super.dispose();
   }
 
@@ -170,14 +168,11 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
             customerId: cust.customerId,
             fromDate: Formatters.isoDate(_fromDate),
             toDate: Formatters.isoDate(_toDate),
-            includeGst: _includeGst,
+            includeGst: false,
           );
       if (mounted) {
         setState(() {
           _preview = res;
-          if ((res.customerGst ?? '').isNotEmpty && _gstController.text.isEmpty) {
-            _gstController.text = res.customerGst!;
-          }
         });
       }
     } catch (err) {
@@ -201,8 +196,7 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
           customerId: cust.customerId,
           fromDate: Formatters.isoDate(_fromDate),
           toDate: Formatters.isoDate(_toDate),
-          includeGst: _includeGst,
-          customerGst: _gstController.text.trim(),
+          includeGst: false,
         );
     if (!mounted) return;
     if (created == null) {
@@ -280,7 +274,6 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
                   .toList(),
               onChanged: (c) => setState(() {
                 _selectedCustomer = c;
-                _gstController.text = c?.gst ?? '';
               }),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -304,20 +297,7 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Include GST (SGST + CGST)'),
-              value: _includeGst,
-              onChanged: (v) => setState(() => _includeGst = v),
-            ),
-            if (_includeGst) ...[
-              McTextField(
-                labelText: 'Customer GSTIN (optional)',
-                hintText: 'Enter customer GST number',
-                controller: _gstController,
-              ),
-              const SizedBox(height: AppSpacing.md),
-            ],
+            const Text('GST is taken from each delivery. Creating an invoice adds no new charges.'),
             if (_sheetError != null) ...[
               Container(
                 width: double.infinity,
@@ -392,7 +372,7 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  '${item.productName} (${item.qty.toInt()} × ${Formatters.currency(item.rate)})',
+                                  '${item.productName} [${item.gstPercent == 0 ? 'No GST' : '${item.gstPercent}% GST'}] (${item.qty.toInt()} × ${Formatters.currency(item.rate)})',
                                 ),
                               ),
                               Text(Formatters.currency(item.amount)),
@@ -400,15 +380,14 @@ class _CreateInvoiceSheetState extends ConsumerState<_CreateInvoiceSheet> {
                           ),
                         ),
                       ),
-                      if (_preview!.totalTax > 0) ...[
+                      if (_preview!.taxBreakdown.isNotEmpty) ...[
                         const Divider(),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('SGST + CGST'),
-                            Text(Formatters.currency(_preview!.totalTax)),
-                          ],
-                        ),
+                        Text('Subtotal before GST  ${Formatters.currency(_preview!.subtotal)}'),
+                        for (final tax in _preview!.taxBreakdown) ...[
+                          Text('Taxable at ${tax.gstPercent}%  ${Formatters.currency(tax.taxableAmount)}'),
+                          Text('CGST ${tax.halfPercent}%  ${Formatters.currency(tax.cgstAmount)}'),
+                          Text('SGST ${tax.halfPercent}%  ${Formatters.currency(tax.sgstAmount)}'),
+                        ],
                       ],
                       const Divider(),
                       Row(

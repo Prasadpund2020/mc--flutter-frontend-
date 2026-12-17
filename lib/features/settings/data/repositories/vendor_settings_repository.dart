@@ -29,6 +29,7 @@ class VendorSettingsRepository {
     int? cityId,
     String? location,
     int? defaultRate,
+    String? timezone,
     String? gst,
     String? upid,
     String? bankname,
@@ -48,6 +49,7 @@ class VendorSettingsRepository {
         'cityId': ?cityId,
         'location': ?location,
         'defaultRate': ?defaultRate,
+        'timezone': ?timezone,
         'gst': ?gst,
         'upid': ?upid,
         'bankname': ?bankname,
@@ -90,15 +92,6 @@ class VendorSettingsRepository {
   Future<bool> getStockSetting() async {
     final res = await _client.get<bool>(
       ApiEndpoints.vendorStockSetting,
-      parser: (raw) => (raw as Map<String, dynamic>)['checkStock'] == true,
-    );
-    return res.data;
-  }
-
-  Future<bool> updateStockSetting(bool enabled) async {
-    final res = await _client.patch<bool>(
-      ApiEndpoints.vendorStockSetting,
-      data: {'checkStock': enabled},
       parser: (raw) => (raw as Map<String, dynamic>)['checkStock'] == true,
     );
     return res.data;

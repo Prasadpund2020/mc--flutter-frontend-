@@ -1,11 +1,15 @@
+import '../../../../core/services/pending_save.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../models/card_models.dart';
 
 /// Repository for `/api/v1/cards/*` endpoints.
 class CardRepository {
-  CardRepository(this._client);
+  CardRepository(this._client, [this._saves]);
+  final PendingSave? _saves;
 
   final ApiClient _client;
 
@@ -57,12 +61,9 @@ class CardRepository {
   }) async {
     final res = await _client.get<MonthlyCardResponse>(
       ApiEndpoints.customerMonthlyCard(customerId),
-      queryParameters: {
-        'productId': ?productId,
-        'year': year,
-        'month': month,
-      },
-      parser: (raw) => MonthlyCardResponse.fromJson(raw as Map<String, dynamic>),
+      queryParameters: {'productId': ?productId, 'year': year, 'month': month},
+      parser: (raw) =>
+          MonthlyCardResponse.fromJson(raw as Map<String, dynamic>),
     );
     return res.data;
   }
@@ -95,6 +96,11 @@ class CardRepository {
   }
 
   Future<CardEntryItem> createCardEntry({
+    Map<String, dynamic>? payment,
+    num? expectedGst,
+    num? expectedRate,
+    bool priceConfirmed = false,
+    int? orderId,
     required int customerId,
     required int productId,
     required num purchaseCan,
@@ -104,11 +110,16 @@ class CardRepository {
     int? balanceCan,
     num? rate,
   }) async {
-    final res = await _client.post<CardEntryItem>(
-      ApiEndpoints.cards,
-      data: {
+    final queue = _saves;
+    if (queue == null) throw StateError('Sign in before saving');
+    final result = await queue.submit({
+      'card': {
         'customerId': customerId,
         'productId': productId,
+        'expectedGst': ?expectedGst,
+        'expectedRate': ?expectedRate,
+        if (priceConfirmed) 'priceConfirmed': true,
+        'orderId': ?orderId,
         'purchaseCan': purchaseCan,
         'emptyCan': emptyCan,
         'date': ?date,
@@ -116,9 +127,10 @@ class CardRepository {
         'balanceCan': ?balanceCan,
         'rate': ?rate,
       },
-      parser: (raw) => CardEntryItem.fromJson(raw as Map<String, dynamic>),
-    );
-    return res.data;
+      if (payment != null)
+        'payment': {...payment, 'customerId': customerId, 'date': ?date},
+    });
+    return CardEntryItem.fromJson(result['card'] as Map<String, dynamic>);
   }
 
   Future<CardEntryItem> updateCardEntry(
@@ -145,9 +157,21 @@ class CardRepository {
     return res.data;
   }
 
-  Future<void> deleteCardEntry(int cardId) async {
+  Future<Map<String, dynamic>> deletionPreview(int id) async {
+    return (await _client.get<Map<String, dynamic>>('${ApiEndpoints.cardById(id)}/delete-preview',
+      parser: (raw) => raw as Map<String, dynamic>)).data;
+  }
+
+  Future<Map<String, dynamic>> deletedHistory(int customerId, String type, int? before) async {
+    return (await _client.get<Map<String, dynamic>>('${ApiEndpoints.cards}/deleted/$customerId',
+      queryParameters: {'type': type, 'before': ?before},
+      parser: (raw) => raw as Map<String, dynamic>)).data;
+  }
+
+  Future<void> deleteCardEntry(int cardId, {String? revision, bool removePayment = false}) async {
     await _client.delete<Map<String, dynamic>>(
       ApiEndpoints.cardById(cardId),
+      queryParameters: {'revision': ?revision, if (removePayment) 'removePayment': 'true'},
       parser: (raw) => (raw as Map<String, dynamic>?) ?? const {},
     );
   }
@@ -175,5 +199,8 @@ class CardRepository {
 }
 
 final cardRepositoryProvider = Provider<CardRepository>((ref) {
-  return CardRepository(ref.watch(apiClientProvider));
+  return CardRepository(
+    ref.watch(apiClientProvider),
+    ref.watch(pendingSaveProvider),
+  );
 });

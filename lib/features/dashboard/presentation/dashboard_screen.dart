@@ -5,6 +5,7 @@ import '../../../app/router/route_names.dart';
 import '../../../app/router/session_notifier.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
@@ -41,11 +42,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(sessionProvider).role;
+    final l10n = ref.watch(l10nProvider);
+    final title = l10n.tr('dashboard', defaultValue: 'Dashboard');
+    final languageButton = IconButton(
+      tooltip: l10n.tr('change_language', defaultValue: 'Change Language'),
+      icon: const Icon(Icons.translate_rounded, color: AppColors.surface),
+      onPressed: () => LanguagePickerSheet.show(context),
+    );
 
     if (role == AppUserRole.customer) {
       final customerDash = ref.watch(customerDashboardProvider);
       return McScaffold(
-        title: 'Dashboard',
+        title: title,
+        actions: [languageButton],
         enableDrawer: true,
         bottomWidget: _BottomActionBar(
           primaryLabel: 'My Statement',
@@ -193,9 +202,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final dashAsync = ref.watch(vendorDashboardProvider(query));
 
     return McScaffold(
-      title: 'Dashboard',
+      title: title,
       enableDrawer: true,
       actions: [
+        languageButton,
         McHeaderQuickActions(
           items: [
             McHeaderActionItem(

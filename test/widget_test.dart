@@ -1,3 +1,4 @@
+import 'package:monthly_cards/features/products/presentation/inventory_verification_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,40 @@ import 'package:monthly_cards/features/settings/providers/settings_providers.dar
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('one-time inventory gate requires physical counts and confirmation', (tester) async {
+    final english = await tester.runAsync(() => AppLocalizations.load('en'));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        l10nProvider.overrideWithValue(english!),
+        sessionProvider.overrideWith(_AuthenticatedFakeSessionNotifier.new),
+        inventoryVerificationProvider.overrideWith((ref) async => {
+          'verified': false, 'tracking': false,
+          'products': [
+            {'id': 1, 'name': 'Jar', 'unit': '20L', 'recorded': 15},
+            {'id': 2, 'name': 'Jar', 'unit': '10L', 'recorded': -2},
+          ],
+        }),
+      ],
+      child: const MaterialApp(home: InventoryVerificationScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Dashboard'), findsOneWidget);
+    expect(find.text('Actual stock'), findsOneWidget);
+    expect(find.text('Stock on file: -2'), findsWidgets);
+    expect(find.byType(ModalBarrier), findsWidgets);
+    final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+    expect(fields.first.controller!.text, '15');
+    expect(fields.last.controller!.text, isEmpty);
+    expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
+    await tester.enterText(find.byType(TextField).last, '-5');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm and continue'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Enter a valid quantity'), findsOneWidget);
+  });
+
   testWidgets('App boots to Vendor Login screen with Monthly Cards branding', (
     WidgetTester tester,
   ) async {
@@ -53,6 +88,7 @@ void main() {
             sharedPreferencesProvider.overrideWithValue(prefs),
             connectivityStreamProvider.overrideWith((ref) => Stream.value(true)),
             localeProvider.overrideWith(_FakeLocaleNotifier.new),
+            inventoryVerificationProvider.overrideWith((ref) async => {'verified': true}),
             sessionProvider.overrideWith(_AuthenticatedFakeSessionNotifier.new),
             authControllerProvider.overrideWith(_NoopAuthController.new),
             customersListProvider.overrideWith((ref, _) async => const []),

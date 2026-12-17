@@ -12,5 +12,16 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let channel = FlutterMethodChannel(
+      name: "monthly_cards/timezone",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    channel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "current": result(TimeZone.current.identifier)
+      case "zones": result(TimeZone.knownTimeZoneIdentifiers)
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }

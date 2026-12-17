@@ -44,7 +44,6 @@ class _AddEditCustomerScreenState
   final _dispenserCtrl = TextEditingController();
   final _depositCtrl = TextEditingController();
   final _dueCtrl = TextEditingController();
-  final _gstCtrl = TextEditingController();
 
   bool _eventCustomer = false;
   bool _shareOnWhatsApp = false;
@@ -68,7 +67,6 @@ class _AddEditCustomerScreenState
       _balanceCtrl.text = '${c.balanceCan}';
       _dispenserCtrl.text = '${c.dispenser}';
       _dueCtrl.text = c.dueAmount != 0 ? '${c.dueAmount}' : '';
-      _gstCtrl.text = c.gst;
       _selectedCityId = c.cityId;
     }
   }
@@ -84,7 +82,6 @@ class _AddEditCustomerScreenState
     _dispenserCtrl.dispose();
     _depositCtrl.dispose();
     _dueCtrl.dispose();
-    _gstCtrl.dispose();
     super.dispose();
   }
 
@@ -117,7 +114,6 @@ class _AddEditCustomerScreenState
         rate: num.tryParse(_rateCtrl.text.trim()),
         dispenser: int.tryParse(_dispenserCtrl.text.trim()),
         eventCustomer: _eventCustomer,
-        gst: _gstCtrl.text.trim(),
       );
       if (!mounted) return;
       if (ok) {
@@ -142,7 +138,6 @@ class _AddEditCustomerScreenState
       deposit: num.tryParse(_depositCtrl.text.trim()),
       dueAmount: int.tryParse(_dueCtrl.text.trim()),
       eventCustomer: _eventCustomer,
-      gst: _gstCtrl.text.trim(),
       routeId: _selectedRouteId,
       productId: _selectedProductId,
     );
@@ -620,9 +615,10 @@ class _AddEditCustomerScreenState
                       const SizedBox(height: AppSpacing.md),
                       McTextField(
                         controller: _balanceCtrl,
-                        hintText: l10n.tr(
+                        hintText: '0',
+                        labelText: l10n.tr(
                           'balance_jar_of_previous_date_079',
-                          defaultValue: 'Balance Jar of Previous Date',
+                          defaultValue: 'Opening Jar Balance',
                         ),
                         prefixIcon: Icons.balance_rounded,
                         readOnly: _isEdit,
@@ -638,6 +634,19 @@ class _AddEditCustomerScreenState
                           FilteringTextInputFormatter.digitsOnly,
                         ],
                       ),
+                      if (!_isEdit) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                          child: Text(
+                            l10n.tr(
+                              'opening_jar_balance_help',
+                              defaultValue: 'Number of jars already with this customer. Enter 0 for a new customer.',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
                       if (_isEdit) ...[
                         const SizedBox(height: AppSpacing.xs),
                         const Padding(
@@ -710,33 +719,19 @@ class _AddEditCustomerScreenState
                         ),
                       ],
                       const SizedBox(height: AppSpacing.md),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: McTextField(
-                              controller: _dueCtrl,
-                              hintText: 'Previous Due (opt.)',
-                              prefixIcon: Icons.account_balance_wallet_outlined,
-                              readOnly: _isEdit,
-                              suffixWidget: _isEdit
-                                  ? const Icon(
-                                      Icons.lock_outline_rounded,
-                                      size: 18,
-                                      color: AppColors.mutedText,
-                                    )
-                                  : null,
-                              keyboardType: TextInputType.number,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: McTextField(
-                              controller: _gstCtrl,
-                              hintText: 'GST No. (opt.)',
-                              prefixIcon: Icons.receipt_long_outlined,
-                            ),
-                          ),
-                        ],
+                      McTextField(
+                        controller: _dueCtrl,
+                        hintText: 'Previous Due (opt.)',
+                        prefixIcon: Icons.account_balance_wallet_outlined,
+                        readOnly: _isEdit,
+                        suffixWidget: _isEdit
+                            ? const Icon(
+                                Icons.lock_outline_rounded,
+                                size: 18,
+                                color: AppColors.mutedText,
+                              )
+                            : null,
+                        keyboardType: TextInputType.number,
                       ),
                       if (!_isEdit) ...[
                         const SizedBox(height: AppSpacing.md),

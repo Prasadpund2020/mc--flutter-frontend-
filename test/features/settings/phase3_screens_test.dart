@@ -21,7 +21,7 @@ void main() {
     return SharedPreferences.getInstance();
   }
 
-  testWidgets('ProductsScreen renders active products, stock toggle, and summary bar', (
+  testWidgets('ProductsScreen renders active products, mandatory stock, and summary bar', (
     tester,
   ) async {
     final prefs = await setupPrefs();
@@ -30,7 +30,6 @@ void main() {
       ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
-          stockSettingProvider.overrideWith((ref) async => true),
           productsListProvider.overrideWith(
             (ref) async => const ProductsListResult(
               active: [
@@ -56,6 +55,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byType(Switch), findsNothing);
 
     expect(find.text('Normal 20 Ltr Jar'), findsOneWidget);
     expect(find.text('Default'), findsOneWidget);
@@ -113,6 +113,7 @@ void main() {
               name: 'Himalaya Water Co',
               email: 'himalaya@example.com',
               contact: '9876543210',
+              timezone: 'Asia/Dubai',
               upid: 'himalaya@upi',
             ),
           ),
@@ -123,6 +124,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Himalaya Water Co'), findsOneWidget);
+    await tester.ensureVisible(find.text('Profile Details'));
+    await tester.tap(find.text('Profile Details'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Asia/Dubai'), findsOneWidget);
     expect(find.text('himalaya@example.com'), findsOneWidget);
     expect(find.text('himalaya@upi'), findsOneWidget);
   });

@@ -1,4 +1,7 @@
+import '../../../core/services/data_changes.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../data/models/dashboard_models.dart';
 import '../data/repositories/dashboard_repository.dart';
 
@@ -18,14 +21,25 @@ class DashboardRangeQuery {
   int get hashCode => Object.hash(fromDate, toDate);
 }
 
-final vendorDashboardProvider =
-    FutureProvider.family<VendorDashboard, DashboardRangeQuery>((ref, query) {
-  return ref.watch(dashboardRepositoryProvider).getVendorDashboard(
-        fromDate: query.fromDate,
-        toDate: query.toDate,
-      );
-});
+final vendorDashboardProvider = FutureProvider.autoDispose
+    .family<VendorDashboard, DashboardRangeQuery>((ref, query) {
+      watchChanges(ref, const [
+        Change.payment,
+        Change.delivery,
+        Change.customer,
+        Change.expense,
+        Change.order,
+        Change.product,
+        Change.driver,
+      ]);
+      return ref
+          .watch(dashboardRepositoryProvider)
+          .getVendorDashboard(fromDate: query.fromDate, toDate: query.toDate);
+    });
 
-final customerDashboardProvider = FutureProvider<CustomerDashboard>((ref) {
-  return ref.watch(dashboardRepositoryProvider).getCustomerDashboard();
-});
+final customerDashboardProvider = FutureProvider.autoDispose<CustomerDashboard>(
+  (ref) {
+    watchChanges(ref, const [Change.payment, Change.delivery, Change.customer]);
+    return ref.watch(dashboardRepositoryProvider).getCustomerDashboard();
+  },
+);

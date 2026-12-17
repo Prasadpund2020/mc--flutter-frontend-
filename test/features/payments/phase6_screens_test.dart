@@ -1,3 +1,4 @@
+import 'package:monthly_cards/features/payments/presentation/payment_export_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,21 @@ import 'package:monthly_cards/features/payments/providers/payment_providers.dart
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('payment export offers dates only for collections', (tester) async {
+    await tester.pumpWidget(const ProviderScope(
+      child: MaterialApp(home: Scaffold(body: PaymentExportSheet())),
+    ));
+    for (final label in ['Daily', 'Monthly', 'Yearly', 'Custom', 'PDF', 'CSV']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('Outstanding'));
+    await tester.pumpAndSettle();
+    expect(find.text('Yearly'), findsNothing);
+    expect(find.text('PDF'), findsNothing);
+    expect(find.textContaining('CSV only'), findsOneWidget);
+    expect(find.text('Share file'), findsOneWidget);
+  });
+
   Future<SharedPreferences> setupPrefs() async {
     SharedPreferences.setMockInitialValues({});
     return SharedPreferences.getInstance();
@@ -61,6 +77,36 @@ void main() {
     expect(find.text('Add Pay'), findsOneWidget);
     expect(find.text('UPI Request'), findsOneWidget);
     expect(find.text('UPI ID: shop@upi'), findsOneWidget);
+  });
+
+  testWidgets('Suspended customers allow settlement only while money is due', (tester) async {
+    final prefs = await setupPrefs();
+    for (final (status, due, allowed) in [
+      ('suspended', 400, true),
+      ('suspended', 0, false),
+      ('archived', 400, false),
+    ]) {
+      final row = CustomerLedgerRow.fromJson({
+        'customerId': 12, 'name': 'Ali', 'customerStatus': status, 'pendingAmount': due,
+      });
+      await tester.pumpWidget(ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          paymentSummaryProvider(const PaymentSummaryFilter()).overrideWith(
+            (ref) async => PaymentSummaryResponse(
+              items: [row], totals: const PaymentSummaryTotals(),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: PaymentsScreen()),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text(status == 'archived' ? 'Ali (Removed)' : 'Ali (Suspended)'), findsOneWidget);
+      expect(find.text('Add Pay'), allowed ? findsOneWidget : findsNothing);
+      expect(find.text('Remind'), findsNothing);
+      expect(find.text('UPI Request'), findsNothing);
+    }
   });
 
   testWidgets('CustomerPaymentHistoryScreen displays monthly ledger and items', (

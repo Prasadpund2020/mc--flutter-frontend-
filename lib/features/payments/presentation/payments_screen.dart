@@ -1,3 +1,4 @@
+import '../../../core/services/pending_save.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,9 @@ import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../data/models/payment_models.dart';
 import '../data/repositories/payment_repository.dart';
+import 'payment_method_fields.dart';
+import '../../drivers/presentation/direct_receipts.dart';
+import 'payment_export_sheet.dart';
 import '../providers/payment_providers.dart';
 import 'customer_payment_history_screen.dart';
 
@@ -24,6 +28,7 @@ Future<void> showCollectPaymentSheet(
   required String customerName,
   String? customerContact,
   num? suggestedAmount,
+  num? maxAmount,
   PaymentEntryItem? existing,
 }) {
   return showModalBottomSheet<void>(
@@ -39,6 +44,7 @@ Future<void> showCollectPaymentSheet(
       customerName: customerName,
       customerContact: customerContact,
       suggestedAmount: suggestedAmount,
+      maxAmount: maxAmount,
       existing: existing,
     ),
   );
@@ -77,8 +83,53 @@ class PaymentsScreen extends ConsumerStatefulWidget {
 
 class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
   final _searchController = TextEditingController();
+  String _customerStatus = 'all';
   late int _statusIndex; // 0: All, 1: Due, 2: Advance
   bool _sortByHighestDue = false;
+  final List<CustomerLedgerRow> _extraRows = [];
+  PaymentSummaryResponse? _firstPage;
+  int _loadedPage = 1;
+  bool _loadingMore = false;
+  PaymentSummaryFilter? _lastFilter;
+
+  void _resetPagination() {
+    _extraRows.clear();
+    _loadedPage = 1;
+    _loadingMore = false;
+  }
+
+  Future<void> _loadMore(PaymentSummaryFilter filter) async {
+    if (_loadingMore) return;
+    final page = _firstPage;
+    setState(() => _loadingMore = true);
+    try {
+      final nextPage = _loadedPage + 1;
+      final res = await ref.read(paymentRepositoryProvider).getSummary(
+            status: filter.status,
+            customerStatus: filter.customerStatus,
+            sort: filter.sort,
+            search: filter.search,
+            page: nextPage,
+            limit: 50,
+          );
+      if (!mounted || !identical(page, _firstPage)) return;
+      final existingIds = _extraRows.map((r) => r.customerId).toSet();
+      setState(() {
+        _extraRows.addAll(
+          res.items.where((r) => !existingIds.contains(r.customerId)),
+        );
+        _loadedPage = nextPage;
+      });
+    } catch (err) {
+      if (mounted && identical(page, _firstPage)) {
+        McToast.showError(context, extractErrorMessage(err));
+      }
+    } finally {
+      if (mounted && identical(page, _firstPage)) {
+        setState(() => _loadingMore = false);
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -124,21 +175,14 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
     }
   }
 
-  Future<void> _exportCsv() async {
-    try {
-      final csv = await ref.read(paymentRepositoryProvider).exportCsv();
-      if (!mounted) return;
-      await SharePlus.instance.share(
-        ShareParams(
-          text: csv,
-          subject: 'Monthly Cards Payment Ledger CSV',
-        ),
-      );
-    } catch (err) {
-      if (mounted) {
-        McToast.showError(context, extractErrorMessage(err));
-      }
-    }
+  void _exportReport() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => const PaymentExportSheet(),
+    );
   }
 
   Future<void> _quickWhatsAppReminder(CustomerLedgerRow row) async {
@@ -189,15 +233,23 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
       );
     }
 
-    final summaryAsync = ref.watch(
-      paymentSummaryProvider(
-        PaymentSummaryFilter(
-          status: _statusParam,
-          search: _searchController.text.trim(),
-        ),
-      ),
+    final filter = PaymentSummaryFilter(
+      status: _statusParam,
+      customerStatus: _customerStatus,
+      sort: _sortByHighestDue ? 'high_due' : 'name',
+      search: _searchController.text.trim(),
     );
+    if (_lastFilter != filter) {
+      _lastFilter = filter;
+      _resetPagination();
+    }
+    final summaryAsync = ref.watch(paymentSummaryProvider(filter));
     final summary = summaryAsync.value;
+    // Later pages belong to the same ledger snapshot as the first page.
+    if (!identical(_firstPage, summary)) {
+      _firstPage = summary;
+      _resetPagination();
+    }
     final totals = summary?.totals ?? const PaymentSummaryTotals();
 
     return McScaffold(
@@ -212,9 +264,9 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
           ),
         if (role == AppUserRole.vendor)
           IconButton(
-            tooltip: 'Export CSV',
+            tooltip: 'Download payment report',
             icon: const Icon(Icons.download_rounded, color: AppColors.surface),
-            onPressed: _exportCsv,
+            onPressed: _exportReport,
           ),
       ],
       bottomWidget: McFabSummaryBar(
@@ -235,6 +287,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             ),
             child: Column(
               children: [
+                if (role == AppUserRole.driver) const DirectReceiptsButton(),
                 McSegmentedTabs(
                   tabs: const ['All', 'Due', 'Advance'],
                   selectedIndex: _statusIndex,
@@ -259,6 +312,23 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                     ),
                   ],
                 ),
+                if (role == AppUserRole.vendor)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: DropdownButton<String>(
+                      value: _customerStatus,
+                      isDense: true,
+                      items: const [
+                        DropdownMenuItem(value: 'all', child: Text('All customers')),
+                        DropdownMenuItem(value: 'active', child: Text('Active customers')),
+                        DropdownMenuItem(value: 'suspended', child: Text('Suspended customers')),
+                        DropdownMenuItem(value: 'archived', child: Text('Removed customers')),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) setState(() => _customerStatus = value);
+                      },
+                    ),
+                  ),
                 if (summary?.upiId != null && summary!.upiId!.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.xs),
                   Align(
@@ -283,21 +353,27 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
           ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () async => ref.invalidate(paymentSummaryProvider),
+              onRefresh: () async {
+                setState(_resetPagination);
+                ref.invalidate(paymentSummaryProvider);
+              },
               child: summaryAsync.when(
                 loading: () =>
                     const McLoadingShimmer(itemCount: 5, itemHeight: 110),
                 error: (err, _) => McErrorView(
                   message: extractErrorMessage(err),
-                  onRetry: () => ref.invalidate(paymentSummaryProvider),
+                  onRetry: () {
+                    setState(_resetPagination);
+                    ref.invalidate(paymentSummaryProvider);
+                  },
                 ),
                 data: (res) {
-                  final rows = [...res.items];
-                  if (_sortByHighestDue) {
-                    rows.sort(
-                      (a, b) => b.pendingAmount.compareTo(a.pendingAmount),
-                    );
-                  }
+                  final page1Ids = res.items.map((r) => r.customerId).toSet();
+                  final rows = [
+                    ...res.items,
+                    ..._extraRows.where((r) => !page1Ids.contains(r.customerId)),
+                  ];
+                  final hasMore = rows.length < res.total;
 
                   if (rows.isEmpty) {
                     return const McEmptyState(
@@ -314,8 +390,16 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                       AppSpacing.lg,
                       AppSpacing.xxl,
                     ),
-                    itemCount: rows.length,
+                    itemCount: rows.length + (hasMore ? 1 : 0),
                     itemBuilder: (context, idx) {
+                      if (idx >= rows.length) {
+                        return McLoadMoreFooter(
+                          loadedCount: rows.length,
+                          totalCount: res.total,
+                          isLoading: _loadingMore,
+                          onLoadMore: () => _loadMore(filter),
+                        );
+                      }
                       final row = rows[idx];
                       final (statusText, statusColor, statusBg) = row.isDue
                           ? (
@@ -362,7 +446,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          row.name,
+                                          row.displayName,
                                           style: const TextStyle(
                                             fontWeight: FontWeight.w700,
                                             fontSize: 15,
@@ -415,23 +499,25 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                                 spacing: AppSpacing.xs,
                                 runSpacing: AppSpacing.xs,
                                 children: [
-                                  ActionChip(
-                                    avatar: const Icon(
-                                      Icons.add_card_rounded,
-                                      size: 16,
-                                      color: AppColors.primaryBlue,
+                                  if (row.canCollect)
+                                    ActionChip(
+                                      avatar: const Icon(
+                                        Icons.add_card_rounded,
+                                        size: 16,
+                                        color: AppColors.primaryBlue,
+                                      ),
+                                      label: const Text('Add Pay'),
+                                      onPressed: () => showCollectPaymentSheet(
+                                        context,
+                                        customerId: row.customerId,
+                                        customerName: row.name,
+                                        maxAmount: row.isActive ? null : row.pendingAmount,
+                                        customerContact: row.contact,
+                                        suggestedAmount:
+                                            row.pendingAmount > 0 ? row.pendingAmount : null,
+                                      ),
                                     ),
-                                    label: const Text('Add Pay'),
-                                    onPressed: () => showCollectPaymentSheet(
-                                      context,
-                                      customerId: row.customerId,
-                                      customerName: row.name,
-                                      customerContact: row.contact,
-                                      suggestedAmount:
-                                          row.pendingAmount > 0 ? row.pendingAmount : null,
-                                    ),
-                                  ),
-                                  if (row.isDue)
+                                  if (row.isDue && row.isActive)
                                     ActionChip(
                                       avatar: const Icon(
                                         Icons.qr_code_rounded,
@@ -445,7 +531,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                                         currentVendorUpiId: res.upiId,
                                       ),
                                     ),
-                                  if (row.isDue)
+                                  if (row.isDue && row.isActive)
                                     ActionChip(
                                       avatar: const Icon(
                                         Icons.chat_rounded,
@@ -491,6 +577,7 @@ class _CollectPaymentSheet extends ConsumerStatefulWidget {
     required this.customerName,
     this.customerContact,
     this.suggestedAmount,
+    this.maxAmount,
     this.existing,
   });
 
@@ -498,6 +585,7 @@ class _CollectPaymentSheet extends ConsumerStatefulWidget {
   final String customerName;
   final String? customerContact;
   final num? suggestedAmount;
+  final num? maxAmount;
   final PaymentEntryItem? existing;
 
   @override
@@ -510,6 +598,7 @@ class _CollectPaymentSheetState extends ConsumerState<_CollectPaymentSheet> {
   final _noteController = TextEditingController();
   late DateTime _selectedDate;
   String _paymentMode = 'cash';
+  String? _recipient;
   bool _shareOnWhatsApp = true;
 
   @override
@@ -542,9 +631,22 @@ class _CollectPaymentSheetState extends ConsumerState<_CollectPaymentSheet> {
   }
 
   Future<void> _submit() async {
+    if (ref.read(paymentControllerProvider).isLoading) return;
     final amount = double.tryParse(_amountController.text.trim()) ?? 0;
-    if (amount <= 0) {
-      McToast.showError(context, 'Enter valid payment amount');
+    if (widget.maxAmount != null && amount > widget.maxAmount!) {
+      McToast.showError(context, 'You can collect up to ${Formatters.currency(widget.maxAmount!)} for this suspended customer.');
+      return;
+    }
+    if (!amount.isFinite || amount < 0.01) {
+      McToast.showError(context, 'Enter an amount of at least 0.01');
+      return;
+    }
+
+    final recipient = ref.read(sessionProvider).role == AppUserRole.driver
+        ? (_paymentMode == 'cash' ? 'driver' : _recipient)
+        : null;
+    if (widget.existing == null && ref.read(sessionProvider).role == AppUserRole.driver && recipient == null) {
+      McToast.showError(context, 'Choose who received the payment.');
       return;
     }
 
@@ -561,6 +663,7 @@ class _CollectPaymentSheetState extends ConsumerState<_CollectPaymentSheet> {
       );
     } else {
       saved = await controller.recordPayment(
+        recipient: recipient,
         customerId: widget.customerId,
         amount: amount,
         date: Formatters.isoDate(_selectedDate),
@@ -571,6 +674,11 @@ class _CollectPaymentSheetState extends ConsumerState<_CollectPaymentSheet> {
 
     if (!mounted) return;
     if (saved == null) {
+      final error = ref.read(paymentControllerProvider).error;
+      if (error is SavePending) {
+        if (error.submitted) Navigator.pop(context);
+        return;
+      }
       McToast.showError(
         context,
         extractErrorMessage(
@@ -582,11 +690,12 @@ class _CollectPaymentSheetState extends ConsumerState<_CollectPaymentSheet> {
 
     McToast.showSuccess(
       context,
-      widget.existing != null ? 'Payment updated' : 'Payment recorded',
+      saved.awaitingVendor ? 'Sent for vendor verification. Balance unchanged.'
+          : widget.existing != null ? 'Payment updated' : 'Payment recorded',
     );
 
     final contact = widget.customerContact ?? '';
-    if (_shareOnWhatsApp && contact.isNotEmpty) {
+    if (!saved.awaitingVendor && _shareOnWhatsApp && contact.isNotEmpty) {
       final msg =
           'Hello ${widget.customerName},\nPayment received: ${Formatters.currency(saved.amount)}\n'
           'Date: ${saved.date}\nMode: ${saved.paymentMode.toUpperCase()}\n- Monthly Cards';
@@ -617,7 +726,9 @@ class _CollectPaymentSheetState extends ConsumerState<_CollectPaymentSheet> {
           children: [
             McSheetHeader(
               title: widget.existing != null ? 'Edit Payment' : 'Collect Payment',
-              subtitle: widget.customerName,
+              subtitle: widget.maxAmount == null
+                  ? widget.customerName
+                  : '${widget.customerName} (Suspended) - Due ${Formatters.currency(widget.maxAmount)}',
               icon: Icons.payments_outlined,
             ),
             McTextField(
@@ -634,40 +745,20 @@ class _CollectPaymentSheetState extends ConsumerState<_CollectPaymentSheet> {
               onDateSelected: (d) => setState(() => _selectedDate = d),
             ),
             const SizedBox(height: AppSpacing.md),
-            const Text(
-              'Payment Mode',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: AppColors.slate,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Wrap(
-              spacing: AppSpacing.xs,
-              children: ['cash', 'online', 'upi', 'cheque'].map((mode) {
-                return ChoiceChip(
-                  label: Text(mode.toUpperCase()),
-                  selected: _paymentMode == mode,
-                  onSelected: (_) => setState(() {
-                    _paymentMode = mode;
-                    if (_noteController.text.isEmpty ||
-                        ['cash', 'online', 'upi', 'cheque']
-                            .contains(_noteController.text.toLowerCase())) {
-                      _noteController.text =
-                          mode[0].toUpperCase() + mode.substring(1);
-                    }
-                  }),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            McTextField(
-              labelText: 'Note / Reference',
-              hintText: 'Cash / UPI Ref / Cheque No.',
-              prefixIcon: Icons.notes_rounded,
-              controller: _noteController,
+            PaymentMethodFields(
+              mode: _paymentMode,
+              noteController: _noteController,
+              recipient: _recipient,
+              onRecipient: ref.watch(sessionProvider).role == AppUserRole.driver
+                  ? (value) => setState(() => _recipient = value)
+                  : null,
+              onChanged: (mode) => setState(() {
+                if (_paymentMode != mode) _recipient = null;
+                _paymentMode = mode;
+              }),
             ),
             const SizedBox(height: AppSpacing.sm),
+            if (_recipient != 'vendor')
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               value: _shareOnWhatsApp,
@@ -680,7 +771,7 @@ class _CollectPaymentSheetState extends ConsumerState<_CollectPaymentSheet> {
             ),
             const SizedBox(height: AppSpacing.md),
             McPrimaryButton(
-              label: widget.existing != null ? 'Update Payment' : 'Save Payment',
+              label: _recipient == 'vendor' ? 'Send for verification' : widget.existing != null ? 'Update Payment' : 'Save Payment',
               isLoading: isSaving,
               onPressed: _submit,
             ),
@@ -829,6 +920,7 @@ class _RequestUpiPaymentSheetState
                     labelText: 'Note',
                     hintText: 'Bill note',
                     controller: _noteController,
+                    inputFormatters: [LengthLimitingTextInputFormatter(100)],
                   ),
                 ),
               ],

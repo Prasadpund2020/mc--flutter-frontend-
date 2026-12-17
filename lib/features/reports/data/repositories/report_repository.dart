@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_endpoints.dart';
@@ -15,6 +14,8 @@ class ReportRepository {
     String? toDate,
     String? customerIds,
     String? productIds,
+    int page = 1,
+    int limit = 50,
   }) async {
     final res = await _client.get<CardReportResponse>(
       ApiEndpoints.reportsCards,
@@ -23,6 +24,8 @@ class ReportRepository {
         'toDate': ?toDate,
         'customerIds': ?customerIds,
         'productIds': ?productIds,
+        'page': page,
+        'limit': limit,
         'format': 'json',
       },
       parser: (raw) => CardReportResponse.fromJson(raw as Map<String, dynamic>),
@@ -34,6 +37,8 @@ class ReportRepository {
     String? fromDate,
     String? toDate,
     String? customerIds,
+    int page = 1,
+    int limit = 50,
   }) async {
     final res = await _client.get<PaymentReportResponse>(
       ApiEndpoints.reportsPayments,
@@ -41,6 +46,8 @@ class ReportRepository {
         'fromDate': ?fromDate,
         'toDate': ?toDate,
         'customerIds': ?customerIds,
+        'page': page,
+        'limit': limit,
         'format': 'json',
       },
       parser: (raw) =>
@@ -54,6 +61,8 @@ class ReportRepository {
     String? toDate,
     String? driverIds,
     String type = 'both',
+    int page = 1,
+    int limit = 50,
   }) async {
     final res = await _client.get<DriverReportResponse>(
       ApiEndpoints.reportsDrivers,
@@ -62,6 +71,8 @@ class ReportRepository {
         'toDate': ?toDate,
         'driverIds': ?driverIds,
         'type': type,
+        'page': page,
+        'limit': limit,
         'format': 'json',
       },
       parser: (raw) => DriverReportResponse.fromJson(raw as Map<String, dynamic>),
@@ -69,18 +80,21 @@ class ReportRepository {
     return res.data;
   }
 
-  Future<Uint8List> downloadReportBytes({
+  Future<void> downloadReport({
+    required String target,
+    bool summary = false,
     required String endpoint,
     required String format, // 'pdf' | 'csv'
     String? fromDate,
     String? toDate,
   }) {
-    return _client.downloadBytes(
-      endpoint,
+    return _client.downloadToFile(
+      endpoint, target,
       queryParameters: {
         'fromDate': ?fromDate,
         'toDate': ?toDate,
         'format': format,
+        if (summary) 'summary': 'true',
       },
     );
   }

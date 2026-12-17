@@ -135,3 +135,32 @@ class LanguagePickerSheet extends ConsumerWidget {
     );
   }
 }
+
+class AuthLanguageChip extends ConsumerWidget {
+  const AuthLanguageChip({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = ref.watch(l10nProvider);
+    return ActionChip(
+      tooltip: l10n.tr('change_language', defaultValue: 'Change Language'),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      avatar: const Icon(
+        Icons.translate_rounded,
+        size: 16,
+        color: AppColors.primaryBlue,
+      ),
+      label: Text(
+        l10n.languageCode.toUpperCase(),
+        style: const TextStyle(
+          color: AppColors.controlNavy,
+          fontWeight: FontWeight.w700,
+          fontSize: 12,
+        ),
+      ),
+      backgroundColor: AppColors.surface.withValues(alpha: 0.94),
+      side: BorderSide.none,
+      onPressed: () => LanguagePickerSheet.show(context),
+    );
+  }
+}

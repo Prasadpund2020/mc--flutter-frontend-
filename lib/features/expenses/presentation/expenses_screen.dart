@@ -25,7 +25,10 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   bool _loadingMore = false;
   ExpenseFilter? _lastFilter;
 
+  int _pageGeneration = 0;
+
   void _resetPagination() {
+    _pageGeneration++;
     _extraExpenses.clear();
     _loadedPage = 1;
     _loadingMore = false;
@@ -33,6 +36,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
 
   Future<void> _loadMore(ExpenseFilter filter) async {
     if (_loadingMore) return;
+    final generation = _pageGeneration;
     setState(() => _loadingMore = true);
     try {
       final nextPage = _loadedPage + 1;
@@ -42,7 +46,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
             page: nextPage,
             limit: 50,
           );
-      if (!mounted) return;
+      if (!mounted || generation != _pageGeneration) return;
       final existingIds = _extraExpenses.map((e) => e.id).toSet();
       setState(() {
         _extraExpenses.addAll(
@@ -51,11 +55,11 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         _loadedPage = nextPage;
       });
     } catch (err) {
-      if (mounted) {
+      if (mounted && generation == _pageGeneration) {
         McToast.showError(context, extractErrorMessage(err));
       }
     } finally {
-      if (mounted) {
+      if (mounted && generation == _pageGeneration) {
         setState(() => _loadingMore = false);
       }
     }
@@ -155,6 +159,10 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       _lastFilter = filter;
       _resetPagination();
     }
+    // Later pages belong to this specific first-page result.
+    ref.listen(expensesListProvider(filter), (previous, next) {
+      if (next.isLoading) _resetPagination();
+    });
     final expensesAsync = ref.watch(expensesListProvider(filter));
     final suggestions =
         ref.watch(expenseSuggestionsProvider).value ?? const ExpenseSuggestions();
@@ -307,7 +315,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                               children: [
                                 _ExpenseKpiCell(
                                   value: Formatters.currency(listRes.totalAmount),
-                                  label: 'Total expense',
+                                  label: 'Total Expense',
                                   valueColor: AppColors.danger,
                                 ),
                                 const VerticalDivider(

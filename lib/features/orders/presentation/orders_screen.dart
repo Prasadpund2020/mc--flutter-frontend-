@@ -1,3 +1,4 @@
+import '../../cards/data/repositories/card_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/router/session_notifier.dart';
@@ -8,7 +9,6 @@ import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../../cards/presentation/daily_entries_screen.dart';
-import '../../cards/providers/card_providers.dart';
 import '../../customers/data/models/customer_models.dart';
 import '../../customers/providers/customer_providers.dart';
 import '../../products/data/models/product_models.dart';
@@ -36,7 +36,10 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   bool _loadingMore = false;
   OrderFilter? _lastFilter;
 
+  int _pageGeneration = 0;
+
   void _resetPagination() {
+    _pageGeneration++;
     _extraOrders.clear();
     _loadedPage = 1;
     _loadingMore = false;
@@ -44,6 +47,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
 
   Future<void> _loadMore(OrderFilter filter, int totalCount) async {
     if (_loadingMore) return;
+    final generation = _pageGeneration;
     setState(() => _loadingMore = true);
     try {
       final nextPage = _loadedPage + 1;
@@ -53,7 +57,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
             page: nextPage,
             limit: 50,
           );
-      if (!mounted) return;
+      if (!mounted || generation != _pageGeneration) return;
       final existingIds = _extraOrders.map((o) => o.id).toSet();
       setState(() {
         _extraOrders.addAll(
@@ -62,11 +66,11 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         _loadedPage = nextPage;
       });
     } catch (err) {
-      if (mounted) {
+      if (mounted && generation == _pageGeneration) {
         McToast.showError(context, extractErrorMessage(err));
       }
     } finally {
-      if (mounted) {
+      if (mounted && generation == _pageGeneration) {
         setState(() => _loadingMore = false);
       }
     }
@@ -99,13 +103,13 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   }
 
   Future<void> _postponeOrder(OrderItem item) async {
-    DateTime picked = DateTime.tryParse(item.date) ??
+    DateTime picked = item.isOverdue ? DateTime.now() : DateTime.tryParse(item.date) ??
         DateTime.now().add(const Duration(days: 1));
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Postpone Order'),
+          title: Text(item.isOverdue ? 'Reschedule Order' : 'Postpone Order'),
           content: McDateField(
             label: 'New Delivery Date',
             selectedDate: picked,
@@ -118,7 +122,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Postpone'),
+              child: Text(item.isOverdue ? 'Reschedule' : 'Postpone'),
             ),
           ],
         ),
@@ -135,7 +139,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         );
     if (!mounted) return;
     if (updated != null) {
-      McToast.showSuccess(context, 'Order postponed');
+      McToast.showSuccess(context, item.isOverdue ? 'Order rescheduled' : 'Order postponed');
     } else {
       McToast.showError(
         context,
@@ -161,61 +165,23 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         address: item.address,
       ),
     );
-    final orderDate = DateTime.tryParse(item.date) ?? DateTime.now();
+    final orderDate = DateTime.tryParse(item.date);
+    if (orderDate == null || item.productId <= 0 || item.qty <= 0) {
+      McToast.showError(context, 'Check the order date, product and quantity.');
+      return;
+    }
 
     final saved = await showQuickEntrySheet(
       context,
       customer: customer,
       initialDate: orderDate,
-      initialProductId: item.productId > 0 ? item.productId : null,
+      orderId: item.id,
+      initialProductId: item.productId,
       initialPurchaseQty: item.qty > 0 ? item.qty : null,
     );
 
     if (saved == true && mounted) {
-      ref.invalidate(ordersListProvider);
-      ref.invalidate(dailyCardsProvider);
-      ref.invalidate(allActiveCustomersProvider);
       McToast.showSuccess(context, 'Delivery entry saved & order completed');
-    }
-  }
-
-  Future<void> _completeOrder(OrderItem item) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Complete Order'),
-        content: Text(
-          'Mark order #${item.id} (${item.qty.toInt()} × ${item.productName}) as completed?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('No'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.activeGreen,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Complete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    final updated =
-        await ref.read(orderControllerProvider.notifier).completeOrder(item.id);
-    if (!mounted) return;
-    if (updated != null) {
-      McToast.showSuccess(context, 'Order completed');
-    } else {
-      McToast.showError(
-        context,
-        extractErrorMessage(
-          ref.read(orderControllerProvider).error ?? 'Order action failed',
-        ),
-      );
     }
   }
 
@@ -239,8 +205,10 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Cancel Order'),
-        content: Text('Do you want to cancel order #${item.id}?'),
+        title: Text(item.isOverdue ? 'Close Order' : 'Cancel Order'),
+        content: Text(item.isOverdue
+            ? 'Close order #${item.id}? It will stay in history. No delivery, stock change or payment will be recorded. This cannot be undone.'
+            : 'Do you want to cancel order #${item.id}?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -249,7 +217,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Cancel Order'),
+            child: Text(item.isOverdue ? 'Close Order' : 'Cancel Order'),
           ),
         ],
       ),
@@ -261,7 +229,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         .cancelOrDeleteOrder(item.id);
     if (!mounted) return;
     if (ok) {
-      McToast.showSuccess(context, 'Order cancelled');
+      McToast.showSuccess(context, item.isOverdue ? 'Order closed' : 'Order cancelled');
     } else {
       McToast.showError(
         context,
@@ -297,6 +265,10 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                   _OrderStatusBadge(status: item.status),
                 ],
               ),
+              if (item.isExpired)
+                const Text('No delivery was confirmed within 3 days. This order is read-only.'),
+              if (item.isOverdue)
+                const Text('Record the original delivery or reschedule. This order expires after 3 full days.'),
               const SizedBox(height: AppSpacing.md),
               _DetailLine(
                 label: 'Added By',
@@ -343,17 +315,6 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                       icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
                       label: const Text('Add Entry'),
                     ),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.activeGreen,
-                      ),
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _completeOrder(item);
-                      },
-                      icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-                      label: const Text('Complete'),
-                    ),
                   ],
                   if (item.permissions.canPostpone)
                     OutlinedButton.icon(
@@ -362,7 +323,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                         _postponeOrder(item);
                       },
                       icon: const Icon(Icons.schedule_rounded, size: 18),
-                      label: const Text('Postpone'),
+                      label: Text(item.isOverdue ? 'Reschedule' : 'Postpone'),
                     ),
                   if (item.permissions.canEdit)
                     OutlinedButton.icon(
@@ -392,7 +353,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                         _cancelOrder(item);
                       },
                       icon: const Icon(Icons.cancel_outlined, size: 18),
-                      label: const Text('Cancel Order'),
+                      label: Text(item.isOverdue ? 'Close Order' : 'Cancel Order'),
                     ),
                 ],
               ),
@@ -410,7 +371,12 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
       _lastFilter = filter;
       _resetPagination();
     }
+    // Later pages belong to this specific first-page result.
+    ref.listen(ordersListProvider(filter), (previous, next) {
+      if (next.isLoading) _resetPagination();
+    });
     final ordersAsync = ref.watch(ordersListProvider(filter));
+    final overdueCount = ordersAsync.value?.overdueCount ?? 0;
 
     final query = _searchController.text.trim().toLowerCase();
 
@@ -438,39 +404,46 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                 McSegmentedTabs(
                   tabs: const ['Upcoming', 'Past', 'All'],
                   selectedIndex: _modeIndex,
-                  onChanged: (idx) => setState(() => _modeIndex = idx),
+                  onChanged: (idx) => setState(() {
+                    _modeIndex = idx;
+                    _statusFilter = null;
+                  }),
                 ),
                 const SizedBox(height: AppSpacing.sm),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _FilterChip(
-                        label: 'All Status',
-                        selected: _statusFilter == null,
-                        onTap: () => setState(() => _statusFilter = null),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      _FilterChip(
-                        label: 'Pending',
-                        selected: _statusFilter == 'pending',
-                        onTap: () => setState(() => _statusFilter = 'pending'),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      _FilterChip(
-                        label: 'Completed',
-                        selected: _statusFilter == 'completed',
-                        onTap: () => setState(() => _statusFilter = 'completed'),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      _FilterChip(
-                        label: 'Cancelled',
-                        selected: _statusFilter == 'delete',
-                        onTap: () => setState(() => _statusFilter = 'delete'),
-                      ),
-                    ],
+                if (_modeIndex == 0 && overdueCount > 0)
+                  TextButton.icon(
+                    icon: const Icon(Icons.schedule, color: AppColors.danger),
+                    label: Text('Review overdue orders ($overdueCount)'),
+                    onPressed: () => setState(() {
+                      _modeIndex = 1;
+                      _statusFilter = 'overdue';
+                      _searchController.clear();
+                    }),
                   ),
-                ),
+                if (_modeIndex != 0)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(children: [
+                      for (final option in <String?, String>{
+                        null: 'All Status',
+                        if (_modeIndex == 2) 'pending': 'Pending',
+                        'overdue': 'Overdue ($overdueCount)',
+                        'expired': 'Expired',
+                        'completed': 'Completed',
+                        'closed': 'Closed',
+                        'reversed': 'Delivery reversed',
+                        'delete': 'Cancelled',
+                      }.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(right: AppSpacing.xs),
+                          child: _FilterChip(
+                            label: option.value,
+                            selected: _statusFilter == option.key,
+                            onTap: () => setState(() => _statusFilter = option.key),
+                          ),
+                        ),
+                    ]),
+                  ),
                 const SizedBox(height: AppSpacing.sm),
                 McTextField(
                   hintText: 'Search by date, customer or product...',
@@ -608,15 +581,6 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                                           onPressed: () =>
                                               _addEntryFromOrder(item),
                                         ),
-                                        ActionChip(
-                                          avatar: const Icon(
-                                            Icons.check_rounded,
-                                            size: 16,
-                                            color: AppColors.activeGreen,
-                                          ),
-                                          label: const Text('Complete'),
-                                          onPressed: () => _completeOrder(item),
-                                        ),
                                       ],
                                       if (item.permissions.canPostpone)
                                         ActionChip(
@@ -625,8 +589,13 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                                             size: 16,
                                             color: AppColors.primaryBlue,
                                           ),
-                                          label: const Text('Postpone'),
+                                          label: Text(item.isOverdue ? 'Reschedule' : 'Postpone'),
                                           onPressed: () => _postponeOrder(item),
+                                        ),
+                                      if (item.isOverdue && item.permissions.canCancel)
+                                        ActionChip(
+                                          label: const Text('Close'),
+                                          onPressed: () => _cancelOrder(item),
                                         ),
                                       if (item.permissions.canRemind)
                                         ActionChip(
@@ -740,7 +709,18 @@ class _OrderFormSheetState extends ConsumerState<OrderFormSheet> {
     super.dispose();
   }
 
+  bool _checking = false;
   Future<void> _submit() async {
+    if (_checking) return;
+    _checking = true;
+    try {
+      await _reviewAndSave();
+    } finally {
+      _checking = false;
+    }
+  }
+
+  Future<void> _reviewAndSave() async {
     setState(() => _formError = null);
 
     final role = ref.read(sessionProvider).role;
@@ -770,6 +750,41 @@ class _OrderFormSheetState extends ConsumerState<OrderFormSheet> {
       return;
     }
 
+    final user = ref.read(sessionProvider).user;
+    final customerId = widget.existing?.customerId ?? (role == AppUserRole.customer
+        ? user?.customerId ?? int.tryParse(user?.id ?? '')
+        : _selectedCustomer?.customerId);
+    if (customerId == null || !qty.isFinite || qty != qty.truncate()) {
+      setState(() => _formError = 'Check the customer and enter a whole quantity.');
+      return;
+    }
+    final date = Formatters.isoDate(_selectedDate);
+    final productId = _selectedProductId!;
+    final repo = ref.read(cardRepositoryProvider);
+    final preview = await AsyncValue.guard(() => repo.getPreview(
+      customerId: customerId, productId: productId, date: date));
+    if (!mounted) return;
+    if (preview.hasError) {
+      setState(() => _formError = extractErrorMessage(preview.error!));
+      return;
+    }
+    final price = preview.requireValue;
+    if (price.gstPercent > 0) {
+      final confirmed = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+        title: const Text('Confirm order price'),
+        content: Text('${price.productName} x $qty\nGST ${price.gstPercent}%   ${Formatters.currency(price.taxFor(qty))}\nTotal including GST   ${Formatters.currency(price.totalFor(qty))}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Go back')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Confirm order')),
+        ],
+      ));
+      if (!mounted || confirmed != true) return;
+    }
+    if (productId != _selectedProductId || date != Formatters.isoDate(_selectedDate) ||
+        (widget.existing == null && role != AppUserRole.customer && customerId != _selectedCustomer?.customerId)) {
+      setState(() => _formError = 'Order changed. Review and try again.');
+      return;
+    }
     final controller = ref.read(orderControllerProvider.notifier);
     OrderItem? result;
     if (widget.existing != null) {
@@ -778,6 +793,8 @@ class _OrderFormSheetState extends ConsumerState<OrderFormSheet> {
         action: 'edit',
         productId: _selectedProductId,
         date: Formatters.isoDate(_selectedDate),
+        expectedGst: price.gstPercent,
+        expectedRate: price.rate,
         qty: qty,
         address: address,
         deliveryTime: deliveryTime,
@@ -788,6 +805,8 @@ class _OrderFormSheetState extends ConsumerState<OrderFormSheet> {
         customerId: _selectedCustomer?.customerId,
         productId: _selectedProductId!,
         date: Formatters.isoDate(_selectedDate),
+        expectedGst: price.gstPercent,
+        expectedRate: price.rate,
         qty: qty,
         address: address,
         deliveryTime: deliveryTime,
@@ -1013,6 +1032,10 @@ class _OrderStatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, color, bg) = switch (status) {
+      'overdue' => ('Overdue', AppColors.danger, AppColors.dangerBg),
+      'expired' => ('Expired', AppColors.mutedText, AppColors.background),
+      'reversed' => ('Delivery reversed', AppColors.danger, AppColors.dangerBg),
+      'closed' => ('Closed', AppColors.primaryBlue, AppColors.background),
       'completed' => ('Completed', AppColors.activeGreen, AppColors.activeGreenBg),
       'delete' => ('Cancelled', AppColors.danger, AppColors.dangerBg),
       _ => ('Pending', AppColors.warning, AppColors.warningBg),

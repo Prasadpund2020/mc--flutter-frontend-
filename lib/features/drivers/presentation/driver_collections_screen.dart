@@ -1,3 +1,5 @@
+import '../../../core/services/data_changes.dart';
+import 'direct_receipts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/app_colors.dart';
@@ -11,6 +13,7 @@ import '../providers/driver_providers.dart';
 
 final _allDriverCollectionsProvider = FutureProvider.autoDispose<
     ({List<DriverCollectionBucket> drivers, num grandTotal})>((ref) {
+  watchChanges(ref, const [Change.payment, Change.delivery, Change.customer, Change.driver]);
   return ref.watch(driverRepositoryProvider).getAllCollections();
 });
 
@@ -32,6 +35,7 @@ class _DriverCollectionsScreenState
   bool _submitting = false;
 
   void _refreshCollections() {
+    ref.invalidate(directReceiptsProvider);
     ref.invalidate(driversListProvider);
     ref.invalidate(_allDriverCollectionsProvider);
     if (_selectedDriverId != null) {
@@ -142,7 +146,7 @@ class _DriverCollectionsScreenState
         flatRows.isNotEmpty && activeSelectedIds.length == flatRows.length;
 
     return McScaffold(
-      title: 'Collect Payment',
+      title: 'Driver Collections',
       enableDrawer: true,
       actions: [
         IconButton(
@@ -189,6 +193,7 @@ class _DriverCollectionsScreenState
               },
             ),
           ),
+          DirectReceiptsButton(driverId: _selectedDriverId, canReview: true),
           if (flatRows.isNotEmpty)
             Container(
               color: AppColors.background,
@@ -245,7 +250,7 @@ class _DriverCollectionsScreenState
                     icon: Icons.payments_outlined,
                     title: 'No Pending Driver Collections',
                     subtitle: _selectedDriverId == null
-                        ? 'All driver-collected payments have been received.'
+                        ? 'No payments awaiting driver handover.'
                         : 'This driver has no uncollected payments.',
                   );
                 }
@@ -349,7 +354,7 @@ class _DriverCollectionsScreenState
                           ),
                         ),
                         Text(
-                          'Total Uncollected: ${Formatters.currency(totalAmount)}',
+                          'Pending handover: ${Formatters.currency(totalAmount)}',
                           style: const TextStyle(
                             fontSize: 12,
                             color: AppColors.slate,
@@ -375,7 +380,7 @@ class _DriverCollectionsScreenState
                             ),
                           )
                         : const Icon(Icons.check_circle_outline_rounded),
-                    label: const Text('Received Payment'),
+                    label: const Text('Confirm handover'),
                   ),
                 ],
               ),

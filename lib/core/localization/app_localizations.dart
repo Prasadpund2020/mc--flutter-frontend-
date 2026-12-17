@@ -125,6 +125,7 @@ class LocaleNotifier extends Notifier<LocaleState> {
 
   Future<void> _loadCode(String code) async {
     final loaded = await AppLocalizations.load(code);
+    if (!ref.mounted) return;
     state = LocaleState(
       locale: Locale(loaded.languageCode),
       l10n: loaded,

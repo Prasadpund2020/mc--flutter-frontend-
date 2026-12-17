@@ -26,6 +26,46 @@ class ReportChartPoint {
   final double secondaryValue;
 }
 
+class ReportPagination {
+  const ReportPagination({
+    this.page = 1,
+    this.limit = 50,
+    this.total = 0,
+    this.totalPages = 1,
+    this.hasMore = false,
+  });
+
+  final int page;
+  final int limit;
+  final int total;
+  final int totalPages;
+  final bool hasMore;
+
+  factory ReportPagination.fromJson(Map<String, dynamic>? json, int fallbackCount) {
+    if (json == null) {
+      return ReportPagination(total: fallbackCount);
+    }
+    return ReportPagination(
+      page: _rInt(json['page'], 1),
+      limit: _rInt(json['limit'], 50),
+      total: _rInt(json['total'], fallbackCount),
+      totalPages: _rInt(json['totalPages'], 1),
+      hasMore: json['hasMore'] == true,
+    );
+  }
+}
+
+List<ReportChartPoint> _parseServerChartPoints(Object? raw) {
+  if (raw is! List) return const [];
+  return raw.map((item) {
+    final m = item as Map<String, dynamic>;
+    final date = (m['date'] as String?) ?? '';
+    final parsed = DateTime.tryParse(date);
+    final label = parsed != null ? DateFormat('E').format(parsed) : date;
+    return ReportChartPoint(label: label, value: _rDouble(m['value']));
+  }).toList();
+}
+
 class CardReportEntry {
   const CardReportEntry({
     required this.cardId,
@@ -150,6 +190,8 @@ class CardReportResponse {
     this.totalEmpty = 0,
     this.totalAmount = 0,
     this.totalBalance = 0,
+    this.chartPoints = const [],
+    this.pagination = const ReportPagination(),
   });
 
   final String vendorName;
@@ -160,6 +202,8 @@ class CardReportResponse {
   final int totalEmpty;
   final double totalAmount;
   final int totalBalance;
+  final List<ReportChartPoint> chartPoints;
+  final ReportPagination pagination;
 
   factory CardReportResponse.fromJson(Map<String, dynamic> json) {
     final range =
@@ -167,23 +211,30 @@ class CardReportResponse {
     final grand = json['grandTotals'] as Map<String, dynamic>? ??
         const <String, dynamic>{};
     final rawCustomers = json['customers'] as List<dynamic>? ?? const [];
+    final customers = rawCustomers
+        .map((e) => CardReportCustomerBucket.fromJson(e as Map<String, dynamic>))
+        .toList();
 
     return CardReportResponse(
       vendorName: (json['vendorName'] as String?) ?? '',
       fromDate: (range['fromDate'] as String?) ?? '',
       toDate: (range['toDate'] as String?) ?? '',
-      customers: rawCustomers
-          .map((e) => CardReportCustomerBucket.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      customers: customers,
       totalSold: _rDouble(grand['sold']),
       totalEmpty: _rInt(grand['empty']),
       totalAmount: _rDouble(grand['amount']),
       totalBalance: _rInt(grand['balance']),
+      chartPoints: _parseServerChartPoints(json['chartPoints']),
+      pagination: ReportPagination.fromJson(
+        json['pagination'] as Map<String, dynamic>?,
+        customers.length,
+      ),
     );
   }
 
   /// Builds up to 7 date-grouped bar chart points for `fl_chart`.
   List<ReportChartPoint> buildChartPoints() {
+    if (chartPoints.isNotEmpty) return chartPoints;
     final byDate = <String, double>{};
     for (final c in customers) {
       for (final p in c.products) {
@@ -255,6 +306,8 @@ class PaymentReportResponse {
     required this.toDate,
     this.customers = const [],
     this.grandTotal = 0,
+    this.chartPoints = const [],
+    this.pagination = const ReportPagination(),
   });
 
   final String vendorName;
@@ -262,27 +315,36 @@ class PaymentReportResponse {
   final String toDate;
   final List<PaymentReportCustomerBucket> customers;
   final double grandTotal;
+  final List<ReportChartPoint> chartPoints;
+  final ReportPagination pagination;
 
   factory PaymentReportResponse.fromJson(Map<String, dynamic> json) {
     final range =
         json['range'] as Map<String, dynamic>? ?? const <String, dynamic>{};
     final rawCustomers = json['customers'] as List<dynamic>? ?? const [];
+    final customers = rawCustomers
+        .map(
+          (e) =>
+              PaymentReportCustomerBucket.fromJson(e as Map<String, dynamic>),
+        )
+        .toList();
 
     return PaymentReportResponse(
       vendorName: (json['vendorName'] as String?) ?? '',
       fromDate: (range['fromDate'] as String?) ?? '',
       toDate: (range['toDate'] as String?) ?? '',
-      customers: rawCustomers
-          .map(
-            (e) =>
-                PaymentReportCustomerBucket.fromJson(e as Map<String, dynamic>),
-          )
-          .toList(),
+      customers: customers,
       grandTotal: _rDouble(json['grandTotal']),
+      chartPoints: _parseServerChartPoints(json['chartPoints']),
+      pagination: ReportPagination.fromJson(
+        json['pagination'] as Map<String, dynamic>?,
+        customers.length,
+      ),
     );
   }
 
   List<ReportChartPoint> buildChartPoints() {
+    if (chartPoints.isNotEmpty) return chartPoints;
     final byDate = <String, double>{};
     for (final c in customers) {
       for (final p in c.datesAndAmounts) {
@@ -341,6 +403,7 @@ class DriverReportResponse {
     this.emptyQty = 0,
     this.saleAmount = 0,
     this.collectedAmount = 0,
+    this.pagination = const ReportPagination(),
   });
 
   final String vendorName;
@@ -351,6 +414,7 @@ class DriverReportResponse {
   final int emptyQty;
   final double saleAmount;
   final double collectedAmount;
+  final ReportPagination pagination;
 
   factory DriverReportResponse.fromJson(Map<String, dynamic> json) {
     final range =
@@ -358,18 +422,23 @@ class DriverReportResponse {
     final grand = json['grandTotals'] as Map<String, dynamic>? ??
         const <String, dynamic>{};
     final rawDrivers = json['drivers'] as List<dynamic>? ?? const [];
+    final drivers = rawDrivers
+        .map((e) => DriverReportBucket.fromJson(e as Map<String, dynamic>))
+        .toList();
 
     return DriverReportResponse(
       vendorName: (json['vendorName'] as String?) ?? '',
       fromDate: (range['fromDate'] as String?) ?? '',
       toDate: (range['toDate'] as String?) ?? '',
-      drivers: rawDrivers
-          .map((e) => DriverReportBucket.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      drivers: drivers,
       soldQty: _rDouble(grand['soldQty']),
       emptyQty: _rInt(grand['emptyQty']),
       saleAmount: _rDouble(grand['saleAmount']),
       collectedAmount: _rDouble(grand['collectedAmount']),
+      pagination: ReportPagination.fromJson(
+        json['pagination'] as Map<String, dynamic>?,
+        drivers.length,
+      ),
     );
   }
 

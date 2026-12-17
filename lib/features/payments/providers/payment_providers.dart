@@ -1,36 +1,41 @@
+import '../../../core/services/data_changes.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../customers/providers/customer_providers.dart';
+
 import '../data/models/payment_models.dart';
 import '../data/repositories/payment_repository.dart';
 
 class PaymentSummaryFilter {
   const PaymentSummaryFilter({
     this.status = 'all',
+    this.customerStatus = 'all',
+    this.sort = 'name',
     this.search = '',
     this.customerId,
   });
 
+  final String customerStatus;
   final String status; // 'all' | 'due' | 'advance' | 'settled'
+  final String sort; // 'name' | 'high_due'
   final String search;
   final int? customerId;
 
   @override
   bool operator ==(Object other) =>
       other is PaymentSummaryFilter &&
+      other.customerStatus == customerStatus &&
       other.status == status &&
+      other.sort == sort &&
       other.search == search &&
       other.customerId == customerId;
 
   @override
-  int get hashCode => Object.hash(status, search, customerId);
+  int get hashCode =>
+      Object.hash(status, customerStatus, sort, search, customerId);
 }
 
 class CustomerPaymentQuery {
-  const CustomerPaymentQuery({
-    required this.customerId,
-    this.year,
-    this.month,
-  });
+  const CustomerPaymentQuery({required this.customerId, this.year, this.month});
 
   final int customerId;
   final int? year;
@@ -47,24 +52,39 @@ class CustomerPaymentQuery {
   int get hashCode => Object.hash(customerId, year, month);
 }
 
-final paymentSummaryProvider =
-    FutureProvider.family<PaymentSummaryResponse, PaymentSummaryFilter>(
-        (ref, filter) {
-  return ref.watch(paymentRepositoryProvider).getSummary(
-        status: filter.status,
-        search: filter.search,
-        customerId: filter.customerId,
-      );
-});
+final paymentSummaryProvider = FutureProvider.autoDispose
+    .family<PaymentSummaryResponse, PaymentSummaryFilter>((ref, filter) {
+      watchChanges(ref, const [
+        Change.payment,
+        Change.delivery,
+        Change.customer,
+      ]);
+      return ref
+          .watch(paymentRepositoryProvider)
+          .getSummary(
+            status: filter.status,
+            customerStatus: filter.customerStatus,
+            sort: filter.sort,
+            search: filter.search,
+            customerId: filter.customerId,
+          );
+    });
 
-final customerPaymentHistoryProvider = FutureProvider.family<
-    CustomerPaymentHistoryResponse, CustomerPaymentQuery>((ref, query) {
-  return ref.watch(paymentRepositoryProvider).getCustomerHistory(
-        query.customerId,
-        year: query.year,
-        month: query.month,
-      );
-});
+final customerPaymentHistoryProvider = FutureProvider.autoDispose
+    .family<CustomerPaymentHistoryResponse, CustomerPaymentQuery>((ref, query) {
+      watchChanges(ref, const [
+        Change.payment,
+        Change.delivery,
+        Change.customer,
+      ]);
+      return ref
+          .watch(paymentRepositoryProvider)
+          .getCustomerHistory(
+            query.customerId,
+            year: query.year,
+            month: query.month,
+          );
+    });
 
 class PaymentController extends Notifier<AsyncValue<void>> {
   @override
@@ -79,6 +99,7 @@ class PaymentController extends Notifier<AsyncValue<void>> {
     String paymentMode = 'cash',
     String paymentText = '',
     String collect = '',
+    String? recipient,
   }) async {
     state = const AsyncLoading();
     PaymentEntryItem? created;
@@ -90,8 +111,9 @@ class PaymentController extends Notifier<AsyncValue<void>> {
         paymentMode: paymentMode,
         paymentText: paymentText,
         collect: collect,
+        recipient: recipient,
       );
-      _invalidate(customerId);
+      ref.invalidate(changeProvider(Change.payment));
     });
     return state.hasError ? null : created;
   }
@@ -116,7 +138,7 @@ class PaymentController extends Notifier<AsyncValue<void>> {
         paymentText: paymentText,
         collect: collect,
       );
-      _invalidate(customerId);
+      ref.invalidate(changeProvider(Change.payment));
     });
     return state.hasError ? null : updated;
   }
@@ -128,7 +150,7 @@ class PaymentController extends Notifier<AsyncValue<void>> {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       await _repo.deletePayment(paymentId);
-      _invalidate(customerId);
+      ref.invalidate(changeProvider(Change.payment));
     });
     return !state.hasError;
   }
@@ -174,15 +196,9 @@ class PaymentController extends Notifier<AsyncValue<void>> {
     });
     return state.hasError ? null : result;
   }
-
-  void _invalidate(int customerId) {
-    ref.invalidate(paymentSummaryProvider);
-    ref.invalidate(customerPaymentHistoryProvider);
-    ref.invalidate(customerDetailProvider(customerId));
-  }
 }
 
 final paymentControllerProvider =
     NotifierProvider<PaymentController, AsyncValue<void>>(
-  PaymentController.new,
-);
+      PaymentController.new,
+    );

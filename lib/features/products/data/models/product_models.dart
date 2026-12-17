@@ -130,7 +130,9 @@ class ProductsListResult {
 }
 
 class StockHistoryEntry {
+  final String kind;
   const StockHistoryEntry({
+    this.kind = 'movement',
     required this.id,
     required this.productId,
     required this.stock,
@@ -146,6 +148,7 @@ class StockHistoryEntry {
 
   factory StockHistoryEntry.fromJson(Map<String, dynamic> json) {
     return StockHistoryEntry(
+      kind: json['kind'] as String? ?? 'legacy',
       id: (json['id'] as num?)?.toInt() ?? 0,
       productId: (json['productId'] as num?)?.toInt() ?? 0,
       stock: (json['stock'] as num?)?.toInt() ?? 0,

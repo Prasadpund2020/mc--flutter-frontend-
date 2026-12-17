@@ -98,7 +98,7 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
         rate: rate,
         mrp: mrp,
         defaultProduct: _defaultProduct,
-        initialStock: int.tryParse(_stockCtrl.text.trim()),
+        initialStock: int.parse(_stockCtrl.text.trim()),
       );
     }
 
@@ -214,7 +214,12 @@ class _ProductFormSheetState extends ConsumerState<ProductFormSheet> {
                 const SizedBox(height: AppSpacing.md),
                 McTextField(
                   controller: _stockCtrl,
-                  hintText: 'Initial Stock (Optional)',
+                  hintText: 'Opening stock (required)',
+                  validator: (value) {
+                    final qty = int.tryParse(value?.trim() ?? '');
+                    return qty == null || qty < 0 || qty > 2147483647
+                        ? 'Enter available quantity, or 0 if empty' : null;
+                  },
                   prefixIcon: Icons.inventory_2_outlined,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],

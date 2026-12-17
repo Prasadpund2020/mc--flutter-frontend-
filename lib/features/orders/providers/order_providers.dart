@@ -1,14 +1,12 @@
+import '../../../core/services/data_changes.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../cards/providers/card_providers.dart';
+
 import '../data/models/order_models.dart';
 import '../data/repositories/order_repository.dart';
 
 class OrderFilter {
-  const OrderFilter({
-    this.mode = 'upcoming',
-    this.status,
-    this.customerId,
-  });
+  const OrderFilter({this.mode = 'upcoming', this.status, this.customerId});
 
   final String mode; // 'upcoming' | 'past' | 'all'
   final String? status; // 'pending' | 'completed' | 'delete'
@@ -25,14 +23,22 @@ class OrderFilter {
   int get hashCode => Object.hash(mode, status, customerId);
 }
 
-final ordersListProvider =
-    FutureProvider.family<OrdersListResponse, OrderFilter>((ref, filter) {
-  return ref.watch(orderRepositoryProvider).listOrders(
-        mode: filter.mode,
-        status: filter.status,
-        customerId: filter.customerId,
-      );
-});
+final ordersListProvider = FutureProvider.autoDispose
+    .family<OrdersListResponse, OrderFilter>((ref, filter) {
+      watchChanges(ref, const [
+        Change.delivery,
+        Change.order,
+        Change.product,
+        Change.customer,
+      ]);
+      return ref
+          .watch(orderRepositoryProvider)
+          .listOrders(
+            mode: filter.mode,
+            status: filter.status,
+            customerId: filter.customerId,
+          );
+    });
 
 class OrderController extends Notifier<AsyncValue<void>> {
   @override
@@ -47,6 +53,8 @@ class OrderController extends Notifier<AsyncValue<void>> {
     required num qty,
     String? address,
     String? deliveryTime,
+    num? expectedGst,
+    num? expectedRate,
     String? orderType,
   }) async {
     state = const AsyncLoading();
@@ -59,6 +67,8 @@ class OrderController extends Notifier<AsyncValue<void>> {
         qty: qty,
         address: address,
         deliveryTime: deliveryTime,
+        expectedGst: expectedGst,
+        expectedRate: expectedRate,
         orderType: orderType,
       );
       _invalidate();
@@ -74,6 +84,8 @@ class OrderController extends Notifier<AsyncValue<void>> {
     num? qty,
     String? address,
     String? deliveryTime,
+    num? expectedGst,
+    num? expectedRate,
     String? orderType,
   }) async {
     state = const AsyncLoading();
@@ -87,18 +99,10 @@ class OrderController extends Notifier<AsyncValue<void>> {
         qty: qty,
         address: address,
         deliveryTime: deliveryTime,
+        expectedGst: expectedGst,
+        expectedRate: expectedRate,
         orderType: orderType,
       );
-      _invalidate();
-    });
-    return state.hasError ? null : updated;
-  }
-
-  Future<OrderItem?> completeOrder(int orderId) async {
-    state = const AsyncLoading();
-    OrderItem? updated;
-    state = await AsyncValue.guard(() async {
-      updated = await _repo.completeOrder(orderId);
       _invalidate();
     });
     return state.hasError ? null : updated;
@@ -127,8 +131,7 @@ class OrderController extends Notifier<AsyncValue<void>> {
   }
 
   void _invalidate() {
-    ref.invalidate(ordersListProvider);
-    ref.invalidate(cardPreviewProvider);
+    ref.invalidate(changeProvider(Change.order));
   }
 }
 

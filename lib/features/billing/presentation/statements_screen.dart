@@ -43,19 +43,16 @@ class _StatementsScreenState extends ConsumerState<StatementsScreen> {
   Future<void> _downloadStatementPdf(int customerId) async {
     setState(() => _isDownloading = true);
     try {
-      final bytes = await ref
-          .read(billingRepositoryProvider)
-          .downloadCustomerStatementPdf(
-            customerId: customerId,
-            fromMonth: _fmtMonth(_fromMonth),
-            toMonth: _fmtMonth(_toMonth),
-          );
-      await ref.read(fileDownloadServiceProvider).saveAndOpenBytes(
-            bytes: bytes,
-            filename:
-                'statement_${customerId}_${_fmtMonth(_fromMonth)}_to_${_fmtMonth(_toMonth)}.pdf',
-          );
-      if (mounted) McToast.showSuccess(context, 'Statement PDF saved');
+      final from = _fmtMonth(_fromMonth);
+      final to = _fmtMonth(_toMonth);
+      final repo = ref.read(billingRepositoryProvider);
+      final saved = await ref.read(fileDownloadServiceProvider).downloadAndOpen(
+        filename: 'statement_${customerId}_${from}_to_$to.pdf',
+        download: (target) => repo.downloadCustomerStatementPdf(
+          target: target, customerId: customerId, fromMonth: from, toMonth: to,
+        ),
+      );
+      if (mounted && saved) McToast.showSuccess(context, 'Statement PDF saved');
     } catch (err) {
       if (mounted) McToast.showError(context, extractErrorMessage(err));
     } finally {

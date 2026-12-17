@@ -111,13 +111,14 @@ class BillingRepository {
     return res.data;
   }
 
-  Future<Uint8List> downloadCustomerStatementPdf({
+  Future<void> downloadCustomerStatementPdf({
+    required String target,
     required int customerId,
     String? fromMonth,
     String? toMonth,
   }) {
-    return _client.downloadBytes(
-      ApiEndpoints.customerStatement(customerId),
+    return _client.downloadToFile(
+      ApiEndpoints.customerStatement(customerId), target,
       queryParameters: {
         'fromMonth': ?fromMonth,
         'toMonth': ?toMonth,

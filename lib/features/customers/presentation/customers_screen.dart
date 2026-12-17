@@ -31,7 +31,10 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
   bool _loadingMore = false;
   CustomerFilter? _lastFilter;
 
+  int _pageGeneration = 0;
+
   void _resetPagination() {
+    _pageGeneration++;
     _extraCustomers.clear();
     _loadedPage = 1;
     _loadingMore = false;
@@ -39,6 +42,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
 
   Future<void> _loadMore(CustomerFilter filter, int totalPages) async {
     if (_loadingMore || _loadedPage >= totalPages) return;
+    final generation = _pageGeneration;
     setState(() => _loadingMore = true);
     try {
       final nextPage = _loadedPage + 1;
@@ -49,7 +53,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
             eventCustomer: filter.eventCustomer,
             status: filter.status,
           );
-      if (!mounted || filter != _filter) return;
+      if (!mounted || generation != _pageGeneration || filter != _filter) return;
       final existingIds = _extraCustomers.map((c) => c.customerId).toSet();
       setState(() {
         _extraCustomers.addAll(
@@ -58,11 +62,11 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
         _loadedPage = nextPage;
       });
     } catch (err) {
-      if (mounted) {
+      if (mounted && generation == _pageGeneration) {
         McToast.showError(context, extractErrorMessage(err));
       }
     } finally {
-      if (mounted) {
+      if (mounted && generation == _pageGeneration) {
         setState(() => _loadingMore = false);
       }
     }
@@ -148,6 +152,10 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
       _resetPagination();
     }
     final pageQuery = CustomerPageQuery(filter: filter);
+    // Later pages belong to this specific first-page result.
+    ref.listen(customersPageProvider(pageQuery), (previous, next) {
+      if (next.isLoading) _resetPagination();
+    });
     final customersAsync = ref.watch(customersPageProvider(pageQuery));
 
     return Column(

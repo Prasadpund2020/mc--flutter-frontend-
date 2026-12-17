@@ -20,7 +20,7 @@ class CustomerSummary {
   final int bottleBalance;
   final num totalPurchase;
   final num totalPaid;
-  final String paymentStatus; // 'pending' | 'advance'
+  final String paymentStatus; // 'pending' | 'advance' | 'settled'
   final num paymentBalance;
   final num deposit;
   final int dispenser;

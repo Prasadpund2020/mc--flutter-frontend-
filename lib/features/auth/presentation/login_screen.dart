@@ -162,42 +162,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           title: l10n.tr('monthly_cards_000', defaultValue: AppConstants.appName),
                         ),
                       ),
-                      Positioned(
-                        top: 0,
-                        right: 0,
-                        child: Padding(
-                          padding: const EdgeInsets.only(
-                            top: AppSpacing.sm,
-                            right: AppSpacing.lg,
-                          ),
-                          child: Semantics(
-                            button: true,
-                            label: l10n.tr(
-                              'change_language',
-                              defaultValue: 'Change Language',
-                            ),
-                            child: ActionChip(
-                            materialTapTargetSize: MaterialTapTargetSize.padded,
-                            avatar: const Icon(
-                              Icons.translate_rounded,
-                              size: 16,
-                              color: AppColors.primaryBlue,
-                            ),
-                            label: Text(
-                              l10n.languageCode.toUpperCase(),
-                              style: const TextStyle(
-                                color: AppColors.controlNavy,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                              ),
-                            ),
-                            backgroundColor:
-                                AppColors.surface.withValues(alpha: 0.94),
-                            side: BorderSide.none,
-                            onPressed: () => LanguagePickerSheet.show(context),
-                          ),
-                          ),
-                        ),
+                      const Positioned(
+                        top: AppSpacing.sm,
+                        right: AppSpacing.lg,
+                        child: AuthLanguageChip(),
                       ),
                     ],
                   ),

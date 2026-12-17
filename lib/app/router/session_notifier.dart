@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/storage/local_prefs_service.dart';
 import '../../core/storage/secure_storage_service.dart';
 import '../../features/auth/data/models/auth_models.dart';
@@ -15,6 +16,7 @@ class SessionState {
     this.displayName = 'Monthly Cards',
     this.user,
     this.usage,
+    this.generation,
   });
 
   final AuthStatus status;
@@ -22,6 +24,7 @@ class SessionState {
   final String displayName;
   final AuthUser? user;
   final VendorUsageSummary? usage;
+  final Object? generation;
 
   bool get isAuthenticated => status == AuthStatus.authenticated;
 
@@ -38,6 +41,7 @@ class SessionState {
       displayName: displayName ?? this.displayName,
       user: user ?? this.user,
       usage: usage ?? this.usage,
+      generation: generation,
     );
   }
 }
@@ -47,6 +51,10 @@ class SessionNotifier extends Notifier<SessionState> {
   SessionState build() {
     return const SessionState(status: AuthStatus.unauthenticated);
   }
+
+  // Retire the old interceptor before the first asynchronous storage write.
+  Object _credentialEpoch = Object();
+  Object get credentialEpoch => _credentialEpoch;
 
   /// Hydrates session from encrypted storage + cached user snapshot on startup.
   Future<void> hydrate() async {
@@ -60,6 +68,7 @@ class SessionNotifier extends Notifier<SessionState> {
       if (snapshot != null) {
         final user = AuthUser.fromJson(snapshot);
         state = SessionState(
+          generation: Object(),
           status: AuthStatus.authenticated,
           role: user.role,
           displayName: user.name,
@@ -82,6 +91,7 @@ class SessionNotifier extends Notifier<SessionState> {
     final storage = ref.read(secureStorageProvider);
     final prefs = ref.read(localPrefsProvider);
 
+    _credentialEpoch = Object();
     await storage.setRememberMe(rememberMe);
     await storage.saveTokens(
       accessToken: session.accessToken,
@@ -90,6 +100,7 @@ class SessionNotifier extends Notifier<SessionState> {
     await prefs.saveUserSnapshot(session.user.toJson());
 
     state = SessionState(
+      generation: Object(),
       status: AuthStatus.authenticated,
       role: session.user.role,
       displayName: session.user.name,
@@ -105,11 +116,7 @@ class SessionNotifier extends Notifier<SessionState> {
   void updateUser(AuthUser user) {
     if (!state.isAuthenticated) return;
     ref.read(localPrefsProvider).saveUserSnapshot(user.toJson());
-    state = state.copyWith(
-      user: user,
-      role: user.role,
-      displayName: user.name,
-    );
+    state = state.copyWith(user: user, role: user.role, displayName: user.name);
   }
 
   void markAuthenticated({
@@ -117,19 +124,46 @@ class SessionNotifier extends Notifier<SessionState> {
     String displayName = 'Monthly Cards',
   }) {
     state = SessionState(
+      generation: Object(),
       status: AuthStatus.authenticated,
       role: role,
       displayName: displayName,
     );
   }
 
-  Future<void> markUnauthenticated() async {
-    await ref.read(secureStorageProvider).clearTokens();
-    await ref.read(localPrefsProvider).clearUserSnapshot();
-    state = const SessionState(status: AuthStatus.unauthenticated);
+  Future<void>? _signingOut;
+
+  Future<void> markUnauthenticated() {
+    // Expiry and explicit logout may arrive together. Once signed out, the
+    // public client must keep its current epoch for login and registration.
+    if (!state.isAuthenticated) return Future.value();
+    return _signingOut ??= _clearSession().whenComplete(() {
+      _signingOut = null;
+    });
+  }
+
+  Future<void> _clearSession() async {
+    _credentialEpoch = Object();
+    try {
+      await Future.wait([
+        ref.read(secureStorageProvider).clearTokens(),
+        ref.read(localPrefsProvider).clearUserSnapshot(),
+      ]);
+    } finally {
+      if (ref.mounted) {
+        state = const SessionState(status: AuthStatus.unauthenticated);
+      }
+    }
   }
 }
 
 final sessionProvider = NotifierProvider<SessionNotifier, SessionState>(
   SessionNotifier.new,
+);
+
+/// Changes only at an account boundary, never on a profile or usage update.
+final sessionKeyProvider = Provider(
+  (ref) => ref.watch(
+    sessionProvider.select((s) => (s.status, s.role, s.user?.id, s.generation)),
+  ),
 );

@@ -8,8 +8,6 @@ import '../../../core/localization/app_localizations.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/mc_widgets.dart';
 import '../../auth/providers/auth_providers.dart';
-import '../../cards/providers/card_providers.dart';
-import '../../settings/providers/settings_providers.dart';
 import '../data/models/product_models.dart';
 import '../providers/product_providers.dart';
 import 'product_form_sheet.dart';
@@ -102,46 +100,11 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   Widget build(BuildContext context) {
     final l10n = ref.watch(l10nProvider);
     final productsAsync = ref.watch(productsListProvider);
-    final stockSettingAsync = ref.watch(stockSettingProvider);
 
     return McScaffold(
       title: l10n.tr('my_products_003', defaultValue: 'My Products'),
       enableDrawer: true,
       actions: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Stock',
-              style: TextStyle(
-                color: AppColors.surface,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            Switch.adaptive(
-              value: stockSettingAsync.value ?? false,
-              activeThumbColor: AppColors.surface,
-              activeTrackColor: AppColors.freshAqua,
-              onChanged: (val) async {
-                final updated = await ref
-                    .read(vendorSettingsControllerProvider.notifier)
-                    .toggleStockSetting(val);
-                if (updated != null) {
-                  ref.invalidate(cardPreviewProvider);
-                }
-                if (context.mounted && updated != null) {
-                  McToast.showInfo(
-                    context,
-                    updated
-                        ? 'Stock check enabled while adding entries'
-                        : 'Stock check disabled while adding entries',
-                  );
-                }
-              },
-            ),
-          ],
-        ),
         IconButton(
           icon: Icon(
             _showSearch ? Icons.close_rounded : Icons.search_rounded,
@@ -190,53 +153,6 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                   tabs: const ['Active', 'Suspended'],
                   selectedIndex: _tabIndex,
                   onChanged: (idx) => setState(() => _tabIndex = idx),
-                ),
-                const SizedBox(height: AppSpacing.xs + 2),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.xs + 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: (stockSettingAsync.value ?? false)
-                        ? AppColors.activeGreenBg.withValues(alpha: 0.6)
-                        : AppColors.background,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-                    border: Border.all(
-                      color: (stockSettingAsync.value ?? false)
-                          ? AppColors.activeGreen.withValues(alpha: 0.25)
-                          : AppColors.border,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        (stockSettingAsync.value ?? false)
-                            ? Icons.verified_outlined
-                            : Icons.info_outline_rounded,
-                        size: 15,
-                        color: (stockSettingAsync.value ?? false)
-                            ? AppColors.activeGreen
-                            : AppColors.mutedText,
-                      ),
-                      const SizedBox(width: AppSpacing.xs + 2),
-                      Expanded(
-                        child: Text(
-                          (stockSettingAsync.value ?? false)
-                              ? 'Stock check ON — entries deduct & validate stock'
-                              : 'Stock check OFF — entries ignore stock limits',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: (stockSettingAsync.value ?? false)
-                                ? AppColors.activeGreen
-                                : AppColors.mutedText,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ],
             ),

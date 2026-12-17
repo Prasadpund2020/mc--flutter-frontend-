@@ -1,14 +1,12 @@
+import '../../../core/services/data_changes.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../customers/providers/customer_providers.dart';
+
 import '../data/models/card_models.dart';
 import '../data/repositories/card_repository.dart';
 
 class DailyCardsQuery {
-  const DailyCardsQuery({
-    required this.date,
-    this.customerId,
-    this.productId,
-  });
+  const DailyCardsQuery({required this.date, this.customerId, this.productId});
 
   final String date;
   final int? customerId;
@@ -97,44 +95,75 @@ class CardSummaryQuery {
   int get hashCode => Object.hash(customerId, productId, period, year);
 }
 
-final dailyCardsProvider =
-    FutureProvider.family<DailyCardsResponse, DailyCardsQuery>((ref, query) {
-  return ref.watch(cardRepositoryProvider).listDailyCards(
-        date: query.date,
-        customerId: query.customerId,
-        productId: query.productId,
-      );
-});
+final dailyCardsProvider = FutureProvider.autoDispose
+    .family<DailyCardsResponse, DailyCardsQuery>((ref, query) {
+      watchChanges(ref, const [
+        Change.delivery,
+        Change.customer,
+        Change.driver,
+        Change.product,
+      ]);
+      return ref
+          .watch(cardRepositoryProvider)
+          .listDailyCards(
+            date: query.date,
+            customerId: query.customerId,
+            productId: query.productId,
+          );
+    });
 
-final cardPreviewProvider =
-    FutureProvider.family<CardEntryPreview, CardPreviewQuery>((ref, query) {
-  return ref.watch(cardRepositoryProvider).getPreview(
-        customerId: query.customerId,
-        productId: query.productId,
-        date: query.date,
-      );
-});
+final cardPreviewProvider = FutureProvider.autoDispose
+    .family<CardEntryPreview, CardPreviewQuery>((ref, query) {
+      watchChanges(ref, const [
+        Change.delivery,
+        Change.order,
+        Change.product,
+        Change.customer,
+      ]);
+      return ref
+          .watch(cardRepositoryProvider)
+          .getPreview(
+            customerId: query.customerId,
+            productId: query.productId,
+            date: query.date,
+          );
+    });
 
-final customerMonthlyCardProvider =
-    FutureProvider.family<MonthlyCardResponse, MonthlyCardQuery>((ref, query) {
-  return ref.watch(cardRepositoryProvider).getMonthlyCard(
-        customerId: query.customerId,
-        productId: query.productId,
-        year: query.year,
-        month: query.month,
-      );
-});
+final customerMonthlyCardProvider = FutureProvider.autoDispose
+    .family<MonthlyCardResponse, MonthlyCardQuery>((ref, query) {
+      watchChanges(ref, const [
+        Change.delivery,
+        Change.customer,
+        Change.product,
+        Change.payment,
+      ]);
+      return ref
+          .watch(cardRepositoryProvider)
+          .getMonthlyCard(
+            customerId: query.customerId,
+            productId: query.productId,
+            year: query.year,
+            month: query.month,
+          );
+    });
 
-final customerCardSummaryProvider =
-    FutureProvider.family<CardPeriodSummaryResponse, CardSummaryQuery>(
-        (ref, query) {
-  return ref.watch(cardRepositoryProvider).getCardSummary(
-        customerId: query.customerId,
-        productId: query.productId,
-        period: query.period,
-        year: query.year,
-      );
-});
+final customerCardSummaryProvider = FutureProvider.autoDispose
+    .family<CardPeriodSummaryResponse, CardSummaryQuery>((ref, query) {
+      watchChanges(ref, const [
+        Change.delivery,
+        Change.customer,
+        Change.product,
+        Change.payment,
+      ]);
+      return ref
+          .watch(cardRepositoryProvider)
+          .getCardSummary(
+            customerId: query.customerId,
+            productId: query.productId,
+            period: query.period,
+            year: query.year,
+          );
+    });
 
 class CardController extends Notifier<AsyncValue<void>> {
   @override
@@ -143,6 +172,11 @@ class CardController extends Notifier<AsyncValue<void>> {
   CardRepository get _repo => ref.read(cardRepositoryProvider);
 
   Future<CardEntryItem?> createCardEntry({
+    Map<String, dynamic>? payment,
+    num? expectedGst,
+    num? expectedRate,
+    bool priceConfirmed = false,
+    int? orderId,
     required int customerId,
     required int productId,
     required num purchaseCan,
@@ -156,8 +190,13 @@ class CardController extends Notifier<AsyncValue<void>> {
     CardEntryItem? created;
     state = await AsyncValue.guard(() async {
       created = await _repo.createCardEntry(
+        payment: payment,
         customerId: customerId,
         productId: productId,
+        expectedGst: expectedGst,
+        expectedRate: expectedRate,
+        priceConfirmed: priceConfirmed,
+        orderId: orderId,
         purchaseCan: purchaseCan,
         emptyCan: emptyCan,
         date: date,
@@ -165,7 +204,7 @@ class CardController extends Notifier<AsyncValue<void>> {
         balanceCan: balanceCan,
         rate: rate,
       );
-      _invalidateAll(customerId: customerId);
+      ref.invalidate(changeProvider(Change.delivery));
     });
     return state.hasError ? null : created;
   }
@@ -192,19 +231,22 @@ class CardController extends Notifier<AsyncValue<void>> {
         date: date,
         time: time,
       );
-      _invalidateAll(customerId: customerId);
+      ref.invalidate(changeProvider(Change.delivery));
     });
     return state.hasError ? null : updated;
   }
 
   Future<bool> deleteCardEntry({
+    String? revision,
+    bool removePayment = false,
     required int cardId,
     required int customerId,
   }) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      await _repo.deleteCardEntry(cardId);
-      _invalidateAll(customerId: customerId);
+      await _repo.deleteCardEntry(cardId, revision: revision, removePayment: removePayment);
+      if (removePayment) ref.invalidate(changeProvider(Change.payment));
+      ref.invalidate(changeProvider(Change.delivery));
     });
     return !state.hasError;
   }
@@ -226,18 +268,9 @@ class CardController extends Notifier<AsyncValue<void>> {
         date: date,
         note: note,
       );
-      _invalidateAll(customerId: customerId);
+      ref.invalidate(changeProvider(Change.delivery));
     });
     return state.hasError ? null : adjusted;
-  }
-
-  void _invalidateAll({required int customerId}) {
-    ref.invalidate(dailyCardsProvider);
-    ref.invalidate(cardPreviewProvider);
-    ref.invalidate(customerMonthlyCardProvider);
-    ref.invalidate(customerCardSummaryProvider);
-    ref.invalidate(customerDetailProvider(customerId));
-    ref.invalidate(customerProductsProvider(customerId));
   }
 }
 

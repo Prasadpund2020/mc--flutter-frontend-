@@ -1,3 +1,5 @@
+import '../../core/operation_store.dart';
+import 'package:monthly_cards/core/services/pending_save.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
@@ -37,6 +39,13 @@ ResponseBody _ok(Object data, {int statusCode = 200}) {
 }
 
 void main() {
+  test('GST is rounded by component and the recorded gross total wins', () {
+    final quote = CardEntryPreview.fromJson({'rate': 20, 'gstPercent': 18});
+    expect(quote.totalFor(5), 118);
+    expect(quote.taxFor(5), 18);
+    expect(CardEntryPreview.fromJson({'rate': 0.25, 'gstPercent': 18}).taxFor(1), 0.04);
+    expect(CardEntryItem.fromJson({'purchaseCan': 5, 'rate': 20, 'lineTotal': 118}).amount, 118);
+  });
   group('Phase 5 Models', () {
     test('CardEntryPreview computes live projected balance', () {
       final preview = CardEntryPreview.fromJson({
@@ -157,10 +166,12 @@ void main() {
             'rate': 35,
             'returnable': 'yes',
             'previousBottleBalance': 6,
+            'pendingOrders': [{'id': 55, 'qty': 2, 'deliveryTime': '09:00:00'}],
           });
         }
-        if (options.path == ApiEndpoints.cards && options.method == 'POST') {
-          return _ok({
+        if (options.path.startsWith('/payments/operations/') && options.method == 'POST') {
+          expect(options.data['card']['orderId'], 55);
+          return _ok({'result':{'card':{
             'cardId': 99,
             'customerId': 12,
             'productId': 4,
@@ -171,19 +182,22 @@ void main() {
             'balanceCan': 7,
             'rate': 35,
             'amount': 70,
-          }, statusCode: 201);
+          }}}, statusCode: 201);
         }
         return _ok({'cardId': 99, 'deleted': true});
       });
 
-      final repo = CardRepository(ApiClient(rawDio: dio));
+      final client = ApiClient(rawDio: dio);
+      final repo = CardRepository(client, PendingSave(client,MemoryOperationStore(),'test',(_){}));
       final daily = await repo.listDailyCards(date: '2026-12-04');
       expect(daily.summary.totalAmount, 350);
 
       final preview = await repo.getPreview(customerId: 12, productId: 4);
       expect(preview.previousBottleBalance, 6);
 
+      expect(preview.pendingOrders.single.qty, 2);
       final created = await repo.createCardEntry(
+        orderId: preview.pendingOrders.single.id,
         customerId: 12,
         productId: 4,
         purchaseCan: 2,
@@ -193,11 +207,11 @@ void main() {
       expect(calls, [
         'GET ${ApiEndpoints.cards}',
         'GET ${ApiEndpoints.cardsPreview}',
-        'POST ${ApiEndpoints.cards}',
+        startsWith('POST /payments/operations/'),
       ]);
     });
 
-    test('OrderRepository handles list, complete, postpone, and remind', () async {
+    test('OrderRepository handles list, postpone, and remind', () async {
       final calls = <String>[];
       final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'));
       dio.httpClientAdapter = _StubAdapter((options) async {
@@ -212,7 +226,7 @@ void main() {
           'productName': 'Jar',
           'date': '2026-12-05',
           'qty': 4,
-          'status': options.path.endsWith('/complete') ? 'completed' : 'pending',
+          'status': 'pending',
         });
       });
 
@@ -220,15 +234,11 @@ void main() {
       final list = await repo.listOrders(mode: 'upcoming');
       expect(list.items, isEmpty);
 
-      final completed = await repo.completeOrder(55);
-      expect(completed.isCompleted, isTrue);
-
       await repo.updateOrder(55, action: 'postpone', date: '2026-12-06');
       await repo.remindOrder(55);
 
       expect(calls, [
         'GET ${ApiEndpoints.orders}',
-        'POST ${ApiEndpoints.completeOrder(55)}',
         'PATCH ${ApiEndpoints.orderById(55)}',
         'POST ${ApiEndpoints.remindOrder(55)}',
       ]);
